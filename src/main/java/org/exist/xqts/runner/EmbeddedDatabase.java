@@ -73,16 +73,24 @@ final class EmbeddedDatabase {
         previousAutoDeploy = System.getProperty(AUTODEPLOY_PROPERTY);
         System.setProperty(AUTODEPLOY_PROPERTY, "off");
 
-        // eXist-db reads an absolute path from the file system; a relative file name would be
-        // looked up on the classpath first, where some other conf.xml could be
-        final Configuration config = new Configuration(configFile.toAbsolutePath().toString());
+        boolean started = false;
+        try {
+            // eXist-db reads an absolute path from the file system; a relative file name would be
+            // looked up on the classpath first, where some other conf.xml could be
+            final Configuration config = new Configuration(configFile.toAbsolutePath().toString());
 
-        dataDir = Files.createTempDirectory("org.exist.xqts.runner");
-        config.setProperty(BrokerPool.PROPERTY_DATA_DIR, dataDir);
-        config.setProperty(Journal.PROPERTY_RECOVERY_JOURNAL_DIR, dataDir);
+            dataDir = Files.createTempDirectory("org.exist.xqts.runner");
+            config.setProperty(BrokerPool.PROPERTY_DATA_DIR, dataDir);
+            config.setProperty(Journal.PROPERTY_RECOVERY_JOURNAL_DIR, dataDir);
 
-        BrokerPool.configure(BrokerPool.DEFAULT_INSTANCE_NAME, 1, 5, config, Optional.empty());
-        pool = BrokerPool.getInstance(BrokerPool.DEFAULT_INSTANCE_NAME);
+            BrokerPool.configure(BrokerPool.DEFAULT_INSTANCE_NAME, 1, 5, config, Optional.empty());
+            pool = BrokerPool.getInstance(BrokerPool.DEFAULT_INSTANCE_NAME);
+            started = true;
+        } finally {
+            if (!started) {
+                stop();
+            }
+        }
     }
 
     /**
@@ -111,6 +119,7 @@ final class EmbeddedDatabase {
         }
         if (previousAutoDeploy != null) {
             System.setProperty(AUTODEPLOY_PROPERTY, previousAutoDeploy);
+            previousAutoDeploy = null;
         } else {
             System.clearProperty(AUTODEPLOY_PROPERTY);
         }

@@ -79,7 +79,8 @@ object XQTSRunner {
   private val EXIT_CODE_OK = 0
   private val EXIT_CODE_INVALID_ARGS = 1
   private val EXIT_CODE_NO_XQTS = 2
-  private val EXIT_CODE_EXIST_START_FAILED = 3
+  // Exit code 3 is reserved for HotSpot's -XX:+ExitOnOutOfMemoryError.
+  private val EXIT_CODE_EXIST_START_FAILED = 4
 
   /**
    * XQTS Features which are enabled by default.
@@ -138,6 +139,10 @@ object XQTSRunner {
   private def fileExists(f: Path): Either[String, Unit] = if (Files.exists(f)) {
     Right(())
   } else Left(s"${f.toAbsolutePath} does not exist")
+
+  private def isRegularFile(f: Path): Either[String, Unit] = if (Files.isRegularFile(f)) {
+    Right(())
+  } else Left(s"${f.toAbsolutePath} does not exist or is not a regular file")
 
   private def isDirOrNotExists(f: Path): Either[String, Unit] = if (Files.isDirectory(f) || !Files.exists(f)) {
     Right(())
@@ -245,7 +250,7 @@ object XQTSRunner {
       opt[Path]('c', "exist-config")
         .valueName("<conf.xml>")
         .text(s"The configuration file (conf.xml) of the eXist-db version under test, to start the embedded eXist-db with. If not provided then conf.xml or etc/conf.xml in the directory named by the ${ExistServer.EXIST_HOME_PROPERTY} system property is used")
-        .validate(fileExists)
+        .validate(isRegularFile)
         .action((x, c) => c.copy(existConfig = Some(x)))
 
       note("The test-set-pattern argument takes preference over the test-set argument")
@@ -350,7 +355,7 @@ private class XQTSRunner {
             // 5) start the XQTSRunner actor
             val parserActorClass = getParserActorClass(cmdConfig.xqtsVersion)
             val serializerActorClass = getSerializerActorClass()
-            val xqtsRunner = system.actorOf(Props(classOf[XQTSRunnerActor], settings.xmlParserBufferSize, server, parserActorClass, serializerActorClass, styleDir, cmdConfig.outputDir.getOrElse(Paths.get(settings.outputDir))), name = "XQTSRunner")
+            val xqtsRunner = system.actorOf(Props(classOf[XQTSRunnerActor], settings.xmlParserBufferSize, server, parserActorClass, serializerActorClass, styleDir, cmdConfig.outputDir.getOrElse(Paths.get(settings.outputDir)), None), name = "XQTSRunner")
             xqtsRunner ! RunXQTS(cmdConfig.xqtsVersion, localXqtsDir, getEnabled(DEFAULT_FEATURES)(cmdConfig.enableFeatures, cmdConfig.disableFeatures).toSet, getEnabled(DEFAULT_SPECS)(cmdConfig.enableSpecs, cmdConfig.disableSpecs).toSet, getEnabled(DEFAULT_XML_VERSIONS)(cmdConfig.enableXmlVersions, cmdConfig.disableXmlVersions).toSet, getEnabled(DEFAULT_XSD_VERSIONS)(cmdConfig.enableXsdVersions, cmdConfig.disableXsdVersions).toSet, settings.commonResourceCacheMaxSize, cmdConfig.testSetPattern.map(Right(_)).getOrElse(Left(cmdConfig.testSets.toSet)), cmdConfig.testCasePattern.map(Right(_)).getOrElse(Left(cmdConfig.testCases.toSet)), cmdConfig.excludeTestSets.toSet, cmdConfig.excludeTestCases.toSet, cmdConfig.storeUpdateSources)
 
           case Left(throwable) =>

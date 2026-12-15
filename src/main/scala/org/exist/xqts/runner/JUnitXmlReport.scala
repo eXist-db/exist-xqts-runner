@@ -22,6 +22,7 @@ import java.net.InetAddress
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.{LocalDateTime, ZoneOffset}
+import java.util.Locale
 
 import scala.util.Try
 
@@ -135,7 +136,7 @@ object JUnitXmlReport {
     writer.write("\"")
   }
 
-  private def seconds(millis: Long): String = (millis / 1000D).toString
+  private def seconds(millis: Long): String = String.format(Locale.ROOT, "%.3f", Double.box(millis / 1000D))
 
   private def stackTrace(t: Throwable): String = {
     val sw = new StringWriter()

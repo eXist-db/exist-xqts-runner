@@ -29,6 +29,7 @@ import org.exist.xqts.runner.ExistServer._
 import org.exist.xquery.value._
 
 import java.nio.charset.StandardCharsets.UTF_8
+import java.util.Properties
 import java.util.regex.Pattern
 import cats.effect.IO
 import cats.effect.unsafe.IORuntime
@@ -411,26 +412,12 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
           case Left(existServerException) =>
             ErrorResult(testSetName, testCase.name, existServerException.compilationTime, existServerException.executionTime, existServerException)
 
-          case Right(Result(result, compilationTime, executionTime)) =>
+          case Right(res @ Result(result, compilationTime, executionTime)) =>
             result match {
 
               // executing query returned an error
               case Left(queryError) =>
-                testCase.result match {
-                  case Some(expectedResult) =>
-                    expectedResult match {
-                      case Error(expectedError) if (expectedError == queryError.errorCode) =>
-                        PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                      case anyOf@AnyOf(_) if (anyOfContainsError(anyOf, queryError.errorCode)) =>
-                        PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                      case allOf@AllOf(_) if (allOfContainsError(allOf, queryError.errorCode)) =>
-                        PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                      case _ =>
-                        FailureResult(testSetName, testCase.name, compilationTime, executionTime, failureMessage(expectedResult, queryError))
-                    }
-                  case None =>
-                    ErrorResult(testSetName, testCase.name, compilationTime, executionTime, new IllegalStateException("No defined expected result"))
-                }
+                matchQueryError(testSetName, testCase.name, compilationTime, executionTime, testCase.result, queryError)
 
               // executing query returned a result
               case Right(queryResult) if (queryResult == null) =>
@@ -444,7 +431,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                   case (Some(expectedResult)) =>
                     val envNamespaces = testCase.environment.map(_.namespaces).getOrElse(List.empty)
                     try {
-                      processAssertion(connection, testSetName, testCase.name, compilationTime, executionTime, envNamespaces)(expectedResult, queryResult)
+                      processAssertion(connection, testSetName, testCase.name, compilationTime, executionTime, envNamespaces, serializationProperties = res.serializationProperties)(expectedResult, queryResult)
                     } catch {
                       // Don't let comparison-path exceptions surface as JUnit <error>; convert to a
                       // normal <failure> so triage can see the exception detail without aborting the run.
@@ -546,11 +533,11 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
         // Each step shares the same in-memory documents, so mutations accumulate.
         // For copy-modify-return expressions, the update query itself returns a value
         // that may be needed for assertion checking (when no verification query exists).
-        val updateStepsResult: Either[TestResult, (Long, Long, Option[Sequence])] = {
+        val updateStepsResult: Either[TestResult, (Long, Long, Option[(Sequence, Properties)])] = {
           var totalCompilationTime: Long = 0
           var totalExecutionTime: Long = 0
           var earlyResult: Option[TestResult] = None
-          var lastUpdateResult: Option[Sequence] = None
+          var lastUpdateResult: Option[(Sequence, Properties)] = None
 
           val iter = testCase.updateTests.iterator
           while (iter.hasNext && earlyResult.isEmpty) {
@@ -572,28 +559,17 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
               case Left(ex) =>
                 earlyResult = Some(ErrorResult(testSetName, testCase.name, ex.compilationTime, ex.executionTime, ex))
 
-              case Right(Result(result, ct, et)) =>
+              case Right(res @ Result(result, ct, et)) =>
                 totalCompilationTime += ct
                 totalExecutionTime += et
                 result match {
                   case Left(queryError) =>
                     // An update step raised an error — check if expected
-                    earlyResult = Some(testCase.result match {
-                      case Some(Error(expected)) if expected == queryError.errorCode =>
-                        PassResult(testSetName, testCase.name, totalCompilationTime, totalExecutionTime)
-                      case Some(anyOf@AnyOf(_)) if anyOfContainsError(anyOf, queryError.errorCode) =>
-                        PassResult(testSetName, testCase.name, totalCompilationTime, totalExecutionTime)
-                      case Some(allOf@AllOf(_)) if allOfContainsError(allOf, queryError.errorCode) =>
-                        PassResult(testSetName, testCase.name, totalCompilationTime, totalExecutionTime)
-                      case Some(expectedResult) =>
-                        FailureResult(testSetName, testCase.name, totalCompilationTime, totalExecutionTime, failureMessage(expectedResult, queryError))
-                      case None =>
-                        ErrorResult(testSetName, testCase.name, totalCompilationTime, totalExecutionTime, new IllegalStateException("No defined expected result"))
-                    })
+                    earlyResult = Some(matchQueryError(testSetName, testCase.name, totalCompilationTime, totalExecutionTime, testCase.result, queryError))
                   case Right(queryResult) =>
                     // Save result — needed for copy-modify-return assertions
                     if (queryResult != null && queryResult.getItemCount > 0) {
-                      lastUpdateResult = Some(queryResult)
+                      lastUpdateResult = Some((queryResult, res.serializationProperties))
                     }
                 }
             }
@@ -635,21 +611,10 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                   case Left(ex) =>
                     ErrorResult(testSetName, testCase.name, ex.compilationTime, ex.executionTime, ex)
 
-                  case Right(Result(verifyResultValue, compilationTime, executionTime)) =>
+                  case Right(verifyRes @ Result(verifyResultValue, compilationTime, executionTime)) =>
                     verifyResultValue match {
                       case Left(queryError) =>
-                        testCase.result match {
-                          case Some(Error(expected)) if expected == queryError.errorCode =>
-                            PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                          case Some(anyOf@AnyOf(_)) if anyOfContainsError(anyOf, queryError.errorCode) =>
-                            PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                          case Some(allOf@AllOf(_)) if allOfContainsError(allOf, queryError.errorCode) =>
-                            PassResult(testSetName, testCase.name, compilationTime, executionTime)
-                          case Some(expectedResult) =>
-                            FailureResult(testSetName, testCase.name, compilationTime, executionTime, failureMessage(expectedResult, queryError))
-                          case None =>
-                            ErrorResult(testSetName, testCase.name, compilationTime, executionTime, new IllegalStateException("No defined expected result"))
-                        }
+                        matchQueryError(testSetName, testCase.name, compilationTime, executionTime, testCase.result, queryError)
 
                       case Right(null) =>
                         ErrorResult(testSetName, testCase.name, compilationTime, executionTime, new IllegalStateException("eXist-db returned null from the verification query"))
@@ -660,7 +625,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                             FailureResult(testSetName, testCase.name, compilationTime, executionTime, failureMessage(connection)(expectedError, queryResult))
                           case Some(expectedResult) =>
                             val envNamespaces = testCase.environment.map(_.namespaces).getOrElse(List.empty)
-                            assertSafely(testSetName, testCase.name, compilationTime, executionTime)(processAssertion(connection, testSetName, testCase.name, compilationTime, executionTime, envNamespaces, putBaseUri)(expectedResult, queryResult))
+                            assertSafely(testSetName, testCase.name, compilationTime, executionTime)(processAssertion(connection, testSetName, testCase.name, compilationTime, executionTime, envNamespaces, putBaseUri, verifyRes.serializationProperties)(expectedResult, queryResult))
                           case None =>
                             ErrorResult(testSetName, testCase.name, compilationTime, executionTime, new IllegalStateException("No defined expected result"))
                         }
@@ -676,7 +641,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                   case Some(expectedResult) if lastUpdateResult.isDefined =>
                     // Copy-modify-return: use the update expression's return value for assertion
                     val envNamespaces = testCase.environment.map(_.namespaces).getOrElse(List.empty)
-                    assertSafely(testSetName, testCase.name, updateCompTime, updateExecTime)(processAssertion(connection, testSetName, testCase.name, updateCompTime, updateExecTime, envNamespaces, putBaseUri)(expectedResult, lastUpdateResult.get))
+                    val (updateSeq, updateSerProps) = lastUpdateResult.get
+                    assertSafely(testSetName, testCase.name, updateCompTime, updateExecTime)(processAssertion(connection, testSetName, testCase.name, updateCompTime, updateExecTime, envNamespaces, putBaseUri, updateSerProps)(expectedResult, updateSeq))
                   case Some(expectedResult) =>
                     // No verification query and no update result: the updating expression's result
                     // is the empty sequence, and the assertion checks the effect on its own (e.g.
@@ -996,49 +962,13 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
   }
 
   /**
-   * Checks if an XQTS any-of assertion contains a specific error assertion.
+   * Evaluates a query error against the test-case's expected result assertion.
    *
-   * @param anyOf         the any-of assertion.
-   * @param expectedError the error to search for in the any-of
-   * @return true if the any-of contains the error, false otherwise.
+   * Matches [[Error]] and [[AssertSerializationError]] (e.g. SEPM0016/SEPM0017/SEPM0019
+   * raised while evaluating serialization options), directly or inside [[AnyOf]] / [[AllOf]].
    */
-  private def anyOfContainsError(anyOf: AnyOf, expectedError: String): Boolean = {
-    def expand(result: XQTSParserActor.Result): List[XQTSParserActor.Result] = {
-      Some(result)
-        .filter(_.isInstanceOf[Assertions])
-        .map(_.asInstanceOf[Assertions])
-        .map(_.assertions)
-        .getOrElse(List(result))
-    }
-
-    anyOf.assertions.map(expand).flatten
-      .filter(_.isInstanceOf[Error])
-      .map(_.asInstanceOf[Error])
-      .find(_.expected == expectedError)
-      .nonEmpty
-  }
-
-  /**
-   * Checks if an XQTS all-of assertion contains a specific error assertion.
-   *
-   * @param allOf         the all-of assertion.
-   * @param expectedError the error to search for in the all-of
-   * @return true if the all-of contains the error, false otherwise.
-   */
-  private def allOfContainsError(allOf: AllOf, expectedError: String): Boolean = {
-    def expand(result: XQTSParserActor.Result): List[XQTSParserActor.Result] = {
-      Some(result)
-        .filter(_.isInstanceOf[Assertions])
-        .map(_.asInstanceOf[Assertions])
-        .map(_.assertions)
-        .getOrElse(List(result))
-    }
-
-    allOf.assertions.map(expand).flatten
-      .filter(_.isInstanceOf[Error])
-      .map(_.asInstanceOf[Error])
-      .find(_.expected == expectedError)
-      .nonEmpty
+  private def matchQueryError(testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, maybeExpectedResult: Option[XQTSParserActor.Result], queryError: QueryError): TestResult = {
+    TestCaseRunnerActor.matchQueryError(testSetName, testCaseName, compilationTime, executionTime, maybeExpectedResult, queryError)
   }
 
   /**
@@ -1054,16 +984,16 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actualResult    the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def processAssertion(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty, assertionBaseUri: Option[String] = None)(expectedResult: XQTSParserActor.Result, actualResult: ExistServer.QueryResult): TestResult = {
+  private def processAssertion(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty, assertionBaseUri: Option[String] = None, serializationProperties: Properties = new Properties())(expectedResult: XQTSParserActor.Result, actualResult: ExistServer.QueryResult): TestResult = {
     expectedResult match {
       case AllOf(assertions) =>
-        allOf(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertions, actualResult)
+        allOf(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertions, actualResult)
 
       case AnyOf(assertions) =>
-        anyOf(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertions, actualResult)
+        anyOf(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertions, actualResult)
 
       case Not(Some(assertion)) =>
-        not(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertion, actualResult)
+        not(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertion, actualResult)
 
       case Assert(xpath) =>
         assert(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(xpath, actualResult)
@@ -1081,7 +1011,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
         assertPermutation(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces)(expected, actualResult)
 
       case AssertSerializationError(expected) =>
-        assertSerializationError(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces)(expected, actualResult)
+        assertSerializationError(connection, testSetName, testCaseName, compilationTime, executionTime, serializationProperties)(expected, actualResult)
 
       case AssertStringValue(expected, normalizeSpace) =>
         assertStringValue(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces)(expected, normalizeSpace, actualResult)
@@ -1093,7 +1023,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
         assertXml(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces)(expectedXml, ignorePrefixes, normalizeWhitespace, actualResult)
 
       case SerializationMatches(expected, flags) =>
-        serializationMatches(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces)(expected, flags, actualResult)
+        serializationMatches(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, serializationProperties)(expected, flags, actualResult)
 
       case AssertEmpty =>
         assertEmpty(connection, testSetName, testCaseName, compilationTime, executionTime)(actualResult)
@@ -1128,12 +1058,12 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actual          the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def allOf(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty, assertionBaseUri: Option[String] = None)(assertions: List[XQTSParserActor.Result], actual: ExistServer.QueryResult): TestResult = {
+  private def allOf(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace], assertionBaseUri: Option[String], serializationProperties: Properties)(assertions: List[XQTSParserActor.Result], actual: ExistServer.QueryResult): TestResult = {
     val problem: Option[Either[ErrorResult, FailureResult]] = assertions.foldLeft(Option.empty[Either[ErrorResult, FailureResult]]) { case (failed, assertion) =>
       if (failed.nonEmpty) {
         failed
       } else {
-        processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertion, actual) match {
+        processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertion, actual) match {
           case error: ErrorResult =>
             Some(Left(error))
           case failure: FailureResult =>
@@ -1162,7 +1092,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actual          the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def anyOf(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty, assertionBaseUri: Option[String] = None)(assertions: List[XQTSParserActor.Result], actual: ExistServer.QueryResult): TestResult = {
+  private def anyOf(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace], assertionBaseUri: Option[String], serializationProperties: Properties)(assertions: List[XQTSParserActor.Result], actual: ExistServer.QueryResult): TestResult = {
     def passOrFails(): Either[Seq[Either[ErrorResult, FailureResult]], PassResult] = {
       val accum = Either.left[Seq[Either[ErrorResult, FailureResult]], PassResult](Seq.empty[Either[ErrorResult, FailureResult]])
       assertions.foldLeft(accum) { case (results, assertion) =>
@@ -1172,7 +1102,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
 
           case errors@Left(_) =>
             // evaluate the next assertion
-            processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertion, actual) match {
+            processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertion, actual) match {
               case pass: PassResult =>
                 Right(pass)
 
@@ -1208,8 +1138,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actual          the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def not(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty, assertionBaseUri: Option[String] = None)(assertion: XQTSParserActor.Result, actual: ExistServer.QueryResult): TestResult = {
-    val result = processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri)(assertion, actual)
+  private def not(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace], assertionBaseUri: Option[String], serializationProperties: Properties)(assertion: XQTSParserActor.Result, actual: ExistServer.QueryResult): TestResult = {
+    val result = processAssertion(connection, testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, assertionBaseUri, serializationProperties)(assertion, actual)
     result match {
       case PassResult(_, _, _, _) =>
         FailureResult(testSetName, testCaseName, compilationTime, executionTime, s"not assertion negated a pass result for: $assertion on result: $actual")
@@ -1470,20 +1400,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actual          the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def assertSerializationError(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty)(expected: String, actual: ExistServer.QueryResult): TestResult = {
-    executeQueryWith$Result(connection, QUERY_ASSERT_XML_SERIALIZATION, true, None, actual, assertionNamespaces) match {
-      case Left(existServerException) =>
-        ErrorResult(testSetName, testCaseName, compilationTime + existServerException.compilationTime, executionTime + existServerException.executionTime, existServerException)
-
-      case Right(Result(Left(queryError), errActualCompilationTime, errActualExecutionTime)) if (queryError.errorCode == expected || expected == "*") =>
-        PassResult(testSetName, testCaseName, compilationTime + errActualCompilationTime, executionTime + errActualExecutionTime)
-
-      case Right(Result(Left(queryError), errActualCompilationTime, errActualExecutionTime)) =>
-        FailureResult(testSetName, testCaseName, compilationTime + errActualCompilationTime, executionTime + errActualExecutionTime, s"assert-serialization-error: expected='$expected' actual='${queryError.errorCode}'")
-
-      case Right(Result(Right(actualQueryResult), actualQueryCompilationTime, actualQueryExecutionTime)) =>
-        FailureResult(testSetName, testCaseName, compilationTime + actualQueryCompilationTime, executionTime + actualQueryExecutionTime, s"assert-serialization-error: expected='$expected', but query returned result='$actualQueryResult'")
-    }
+  private def assertSerializationError(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, serializationProperties: Properties)(expected: String, actual: ExistServer.QueryResult): TestResult = {
+    TestCaseRunnerActor.evaluateAssertSerializationError(connection, AssertionContext(testSetName, testCaseName, compilationTime, executionTime, serializationProperties = serializationProperties), expected, actual)
   }
 
   /**
@@ -1822,37 +1740,13 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param actual          the actual result from executing the XQuery.
    * @return the test result from processing the assertion.
    */
-  private def serializationMatches(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace] = Seq.empty)(expected: Either[String, Path], flags: Option[String], actual: ExistServer.QueryResult): TestResult = {
+  private def serializationMatches(connection: ExistConnection, testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, assertionNamespaces: Seq[Namespace], serializationProperties: Properties)(expected: Either[String, Path], flags: Option[String], actual: ExistServer.QueryResult): TestResult = {
     expected.map(readTextFile(_)).fold(Right(_), r => r) match {
       case Left(t) =>
         ErrorResult(testSetName, testCaseName, compilationTime, executionTime, t)
 
       case Right(expectedRegexStr) =>
-        val expectedQuery =
-          s"""
-             | declare variable $$result external;
-             |
-             | fn:matches($$result, ``[$expectedRegexStr]``, "${flags.getOrElse("")}")
-             |""".stripMargin
-        val actualStr = connection.sequenceToString(actual)
-        executeQueryWith$Result(connection, expectedQuery, true, None, new StringValue(actualStr), assertionNamespaces) match {
-          case Left(existServerException) =>
-            ErrorResult(testSetName, testCaseName, compilationTime + existServerException.compilationTime, executionTime + existServerException.executionTime, existServerException)
-
-          case Right(Result(Left(queryError), errCompilationTime, errExecutionTime)) =>
-            FailureResult(testSetName, testCaseName, compilationTime + errCompilationTime, executionTime + errExecutionTime, s"assert-serialization raised ${queryError.errorCode}: ${queryError.message}")
-
-          case Right(Result(Right(actualQueryResult), resCompilationTime, resExecutionTime)) =>
-            val totalCompilationTime = compilationTime + resCompilationTime
-            val totalExecutionTime = executionTime + resExecutionTime
-            if (actualQueryResult.getItemCount == 1
-              && actualQueryResult.itemAt(0).isInstanceOf[BooleanValue]
-              && actualQueryResult.itemAt(0).asInstanceOf[BooleanValue].effectiveBooleanValue()) {
-              PassResult(testSetName, testCaseName, totalCompilationTime, totalExecutionTime)
-            } else {
-              FailureResult(testSetName, testCaseName, totalCompilationTime, totalExecutionTime, s"serializationMatches: expected='$expectedRegexStr', actual='$actualStr'")
-            }
-        }
+        TestCaseRunnerActor.evaluateSerializationMatches(connection, AssertionContext(testSetName, testCaseName, compilationTime, executionTime, assertionNamespaces, serializationProperties), expectedRegexStr, flags, actual)
     }
   }
 
@@ -1917,17 +1811,6 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    */
   private def executeQueryWith$Result(connection: ExistConnection, query: String, cacheCompiled: Boolean, contextSequence: Option[Sequence], $result: Sequence, namespaces: Seq[Namespace] = Seq.empty, baseUri: Option[String] = None) = {
     connection.executeQuery(query, cacheCompiled, baseUri, contextSequence, Seq.empty, Seq.empty, Seq.empty, namespaces, Seq(RESULT_VARIABLE_NAME -> $result))
-  }
-
-  /**
-   * Formats a failure message.
-   *
-   * @param expectedResult the expected result.
-   * @param actual         the actual result.
-   * @return the formatted failure message.
-   */
-  private def failureMessage(expectedResult: XQTSParserActor.Result, actual: QueryError): String = {
-    s"Expected: '$expectedResult', but query returned an error: $actual"
   }
 
   /**
@@ -2016,6 +1899,115 @@ object TestCaseRunnerActor {
        |
        | fn:serialize($$result, $$local:default-serialization)
        |""".stripMargin
+
+  private val QUERY_SERIALIZATION_MATCHES =
+    """
+      | declare variable $result external;
+      | declare variable $pattern external;
+      | declare variable $flags external;
+      |
+      | fn:matches($result, $pattern, $flags)
+      |""".stripMargin
+
+  private val WILDCARD_ERROR_CODE = "*"
+
+  private def matchesErrorCode(expected: String, actual: String): Boolean =
+    expected == actual || expected == WILDCARD_ERROR_CODE
+
+  private def expandAssertions(result: XQTSParserActor.Result): List[XQTSParserActor.Result] = {
+    result match {
+      case group: Assertions => group.assertions.flatMap(expandAssertions)
+      case other: XQTSParserActor.Result => List(other)
+    }
+  }
+
+  private[runner] def containsExpectedError(assertions: Assertions, actualError: String): Boolean = {
+    assertions.assertions.flatMap(expandAssertions).exists {
+      case Error(expected) => matchesErrorCode(expected, actualError)
+      case AssertSerializationError(expected) => matchesErrorCode(expected, actualError)
+      case _ => false
+    }
+  }
+
+  private[runner] def isExpectedError(expectedResult: XQTSParserActor.Result, actualError: String): Boolean = {
+    expectedResult match {
+      case Error(expectedError) => matchesErrorCode(expectedError, actualError)
+      case AssertSerializationError(expectedError) => matchesErrorCode(expectedError, actualError)
+      case group: Assertions => containsExpectedError(group, actualError)
+      case _ => false
+    }
+  }
+
+  private[runner] def matchQueryError(testSetName: TestSetName, testCaseName: TestCaseName, compilationTime: CompilationTime, executionTime: ExecutionTime, maybeExpectedResult: Option[XQTSParserActor.Result], queryError: QueryError): TestResult = {
+    maybeExpectedResult match {
+      case Some(expectedResult) if isExpectedError(expectedResult, queryError.errorCode) =>
+        PassResult(testSetName, testCaseName, compilationTime, executionTime)
+      case Some(expectedResult) =>
+        FailureResult(testSetName, testCaseName, compilationTime, executionTime, s"Expected: '$expectedResult', but query returned an error: $queryError")
+      case None =>
+        ErrorResult(testSetName, testCaseName, compilationTime, executionTime, new IllegalStateException("No defined expected result"))
+    }
+  }
+
+  private[runner] case class AssertionContext(
+    testSetName: TestSetName,
+    testCaseName: TestCaseName,
+    compilationTime: CompilationTime,
+    executionTime: ExecutionTime,
+    assertionNamespaces: Seq[Namespace] = Seq.empty,
+    serializationProperties: Properties = new Properties()
+  )
+
+  private[runner] def evaluateAssertSerializationError(connection: ExistConnection, ctx: AssertionContext, expected: String, actual: ExistServer.QueryResult): TestResult = {
+    connection.serializeSequence(actual, ctx.serializationProperties, normalize = true) match {
+      case Left(existServerException) =>
+        ErrorResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime + existServerException.compilationTime, ctx.executionTime + existServerException.executionTime, existServerException)
+
+      case Right(Left(queryError)) if matchesErrorCode(expected, queryError.errorCode) =>
+        PassResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime, ctx.executionTime)
+
+      case Right(Left(queryError)) =>
+        FailureResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime, ctx.executionTime, s"assert-serialization-error: expected='$expected' actual='${queryError.errorCode}'")
+
+      case Right(Right(serialized)) =>
+        FailureResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime, ctx.executionTime, s"assert-serialization-error: expected='$expected', but query returned result='$serialized'")
+    }
+  }
+
+  private[runner] def evaluateSerializationMatches(connection: ExistConnection, ctx: AssertionContext, expectedRegexStr: String, flags: Option[String], actual: ExistServer.QueryResult): TestResult = {
+    connection.serializeSequence(actual, ctx.serializationProperties) match {
+      case Left(existServerException) =>
+        ErrorResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime + existServerException.compilationTime, ctx.executionTime + existServerException.executionTime, existServerException)
+
+      case Right(Left(queryError)) =>
+        FailureResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime, ctx.executionTime, s"serialization-matches raised ${queryError.errorCode}: ${queryError.message}")
+
+      case Right(Right(actualStr)) =>
+        val externalVars = Seq(
+          RESULT_VARIABLE_NAME -> new StringValue(actualStr),
+          "pattern" -> new StringValue(expectedRegexStr),
+          "flags" -> new StringValue(flags.getOrElse(""))
+        )
+        connection.executeQuery(QUERY_SERIALIZATION_MATCHES, cacheCompiled = true, None, None, Seq.empty, Seq.empty, Seq.empty, ctx.assertionNamespaces, externalVars) match {
+          case Left(existServerException) =>
+            ErrorResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime + existServerException.compilationTime, ctx.executionTime + existServerException.executionTime, existServerException)
+
+          case Right(Result(Left(queryError), errCompilationTime, errExecutionTime)) =>
+            FailureResult(ctx.testSetName, ctx.testCaseName, ctx.compilationTime + errCompilationTime, ctx.executionTime + errExecutionTime, s"assert-serialization raised ${queryError.errorCode}: ${queryError.message}")
+
+          case Right(Result(Right(actualQueryResult), resCompilationTime, resExecutionTime)) =>
+            val totalCompilationTime = ctx.compilationTime + resCompilationTime
+            val totalExecutionTime = ctx.executionTime + resExecutionTime
+            if (actualQueryResult.getItemCount == 1
+              && actualQueryResult.itemAt(0).isInstanceOf[BooleanValue]
+              && actualQueryResult.itemAt(0).asInstanceOf[BooleanValue].effectiveBooleanValue()) {
+              PassResult(ctx.testSetName, ctx.testCaseName, totalCompilationTime, totalExecutionTime)
+            } else {
+              FailureResult(ctx.testSetName, ctx.testCaseName, totalCompilationTime, totalExecutionTime, s"serializationMatches: expected='$expectedRegexStr', actual='$actualStr'")
+            }
+        }
+    }
+  }
 
   private lazy val ignorableWrapperComparisonFormatter = new IgnorableWrapperComparisonFormatter()
 

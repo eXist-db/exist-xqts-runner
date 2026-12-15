@@ -1,0 +1,42 @@
+src/test/scala/org/exist/xqts/runner/JUnitXmlReportSpec.scala
+  s_07b969686afed3::t_bc4540fcdfda20 122-132
+src/main/scala/org/exist/xqts/runner/ExistServer.scala
+  s_07b969686afed3::t_b214e220910345 103-107
+src/main/scala/org/exist/xqts/runner/XQTSRunner.scala
+  s_07b969686afed3::t_10c346161bd2ab 253
+  s_07b969686afed3::t_14c567c4ca4ef9 82-83
+  s_07b969686afed3::t_72b3032fd26616 143-146
+src/main/scala/org/exist/xqts/runner/JUnitXmlReport.scala
+  s_07b969686afed3::t_8153fa5b3f7282 139
+  s_07b969686afed3::t_975424bb461266 25
+src/test/scala/org/exist/xqts/runner/ExistServerConfigSpec.scala
+  s_07b969686afed3::t_c6ac7d88a18a47 64-65,68
+  s_07b969686afed3::t_af95867a70090f 1-63,66-67,69-78
+src/main/java/org/exist/xqts/runner/EmbeddedDatabase.java
+  s_07b969686afed3::t_63010e4a6c56b0 76-80,82-84,86-93
+  s_07b969686afed3::t_148f0efdefb17a 122
+run-batched.sh
+  s_07b969686afed3::t_e41aa63fe6973c 238
+  s_07b969686afed3::t_519a4f1f7bc083 137
+  s_07b969686afed3::t_9e4c5000b81a61 176-186
+  s_07b969686afed3::t_bb731ff99fcec6 13-14,32-34,41-43,48
+  s_07b969686afed3::t_15b084a3697de5 280
+  s_07b969686afed3::t_a5cc61f0d0f290 359-363,366
+  s_07b969686afed3::t_2b9243cb63027d 81-82,100-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eff9f298f702f710b3e8e82b40405861c671fc75",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

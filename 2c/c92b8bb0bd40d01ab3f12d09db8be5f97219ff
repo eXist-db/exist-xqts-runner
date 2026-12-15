@@ -1,0 +1,36 @@
+src/main/scala/org/exist/xqts/runner/XQTSRunnerActor.scala
+  s_07b969686afed3::t_3e0ec28d77be00 144
+  s_07b969686afed3::t_3969194114e7e8 22,24,47-49,51,54-65,69-79,81-83,86-91,101-102,151,159,196,209-210,214,217,220-222,231,234-246,249-252,254,276-287,289-292,294,297,300,302,312,354-360,363-369,373-380,383-390,393-401
+.github/workflows/release.yml
+  s_07b969686afed3::t_19385d7bc4f579 4-8,17-19,34-37
+build.sbt
+  s_07b969686afed3::t_2bab3b4680a2d4 74,173-178,180-183
+src/main/resources/application.conf
+  s_07b969686afed3::t_cf1c8cd42701c5 91-97
+src/main/scala/org/exist/xqts/runner/JUnitResultsSerializerActor.scala
+  s_07b969686afed3::t_ea81292ef4349f 49-52,61-65,128
+src/main/scala/org/exist/xqts/runner/TestCaseRunnerActor.scala
+  s_07b969686afed3::t_401e0530d9edcf 187-193,213-216,235-246,1972-1973,2074-2078,2081-2087,2093-2099,2105-2111,2115,2117-2123
+src/main/scala/org/exist/xqts/runner/qt3/XQTS3TestSetParserActor.scala
+  s_07b969686afed3::t_baa1682b097d34 94,96-108,112-136,645-651
+src/test/scala/org/exist/xqts/runner/XQTSRunnerActorSpec.scala
+  s_07b969686afed3::t_d97de10240fbfa 1-194
+src/main/scala/org/exist/xqts/runner/XQTSRunner.scala
+  s_07b969686afed3::t_5eed0428c8a74e 353
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2cc92b8bb0bd40d01ab3f12d09db8be5f97219ff",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+src/main/scala/org/exist/xqts/runner/qt3/XQTS3TestSetParserActor.scala
+  s_07b969686afed3::t_1dd0635a711603 651
+src/test/scala/org/exist/xqts/runner/XQTSParserActorSpec.scala
+  s_07b969686afed3::t_0cd102b76adae1 169-197
+src/main/scala/org/exist/xqts/runner/TestCaseRunnerActor.scala
+  s_07b969686afed3::t_b583960a5ed9a6 421
+  s_07b969686afed3::t_ca6fae916a7fc2 1974-1981
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0a51106f3e4ddf8e1982e9a411942c637a2b26a2",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

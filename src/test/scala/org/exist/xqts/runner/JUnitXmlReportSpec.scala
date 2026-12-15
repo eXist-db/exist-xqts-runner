@@ -119,6 +119,17 @@ class JUnitXmlReportSpec extends AnyWordSpec with Matchers {
       failure.getTextContent shouldBe message
     }
 
+    "format durations with fixed decimal places and no scientific notation" in {
+      val doc = parse(report(Seq(
+        TestCase("zero", 0L, Passed),
+        TestCase("long", 10000000L, Passed)
+      )))
+
+      testCase(doc, 0).getAttribute("time") shouldBe "0.000"
+      testCase(doc, 1).getAttribute("time") shouldBe "10000.000"
+      doc.getDocumentElement.getAttribute("time") shouldBe "10000.000"
+    }
+
     "replace characters which XML does not allow, keeping supplementary characters" in {
       val message = "nul:\u0000 esc:\u001b lone:\ud800 emoji:😀"
       val doc = parse(report(Seq(TestCase("t", 0, Failed(message)))))

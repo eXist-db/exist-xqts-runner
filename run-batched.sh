@@ -10,6 +10,8 @@
 #   ./run-batched.sh [OPTIONS]
 #
 # Options:
+#   --exist-config FILE      eXist-db conf.xml to start the embedded DB with (required;
+#                            can also be set via EXIST_CONFIG env var)
 #   --xqts-version VERSION   3.1 or HEAD (default: HEAD)
 #   --batch-size N           test sets per batch (default: 50)
 #   --heap SIZE              JVM heap size (default: 4g)
@@ -27,21 +29,23 @@
 #   --                       remaining args passed through to runner JAR
 #
 # Environment:
-#   JAVA_HOME  JDK to run the runner JAR with (falls back to `java` on PATH)
-#   PARSER     eXist XQuery parser to select via -Dexist.parser (default: antlr2)
+#   EXIST_CONFIG  path to eXist-db conf.xml (overridden by --exist-config)
+#   JAVA_HOME     JDK to run the runner JAR with (falls back to `java` on PATH)
+#   PARSER        eXist XQuery parser to select via -Dexist.parser (default: antlr2)
 #
 # Batches are stopped after --timeout with GNU timeout(1), or gtimeout(1) as
 # Homebrew's coreutils installs it on macOS; without either, the script stops
 # them itself.
 #
 # Examples:
-#   ./run-batched.sh --xqts-version HEAD --batch-size 40 --heap 6g
-#   ./run-batched.sh --xqts-version 3.1 --resume
-#   ./run-batched.sh --xqts-version HEAD --test-set-pattern 'fn-.*' --batch-size 30
+#   ./run-batched.sh --exist-config /path/to/exist/etc/conf.xml --xqts-version HEAD --batch-size 40 --heap 6g
+#   ./run-batched.sh --exist-config /path/to/exist/etc/conf.xml --xqts-version 3.1 --resume
+#   ./run-batched.sh --exist-config /path/to/exist/etc/conf.xml --xqts-version HEAD --test-set-pattern 'fn-.*' --batch-size 30
 
 set -euo pipefail
 
 # === Defaults ===
+EXIST_CONFIG="${EXIST_CONFIG:-}"
 XQTS_VERSION="HEAD"
 BATCH_SIZE=50
 HEAP="4g"
@@ -74,6 +78,8 @@ JSTACK_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}jstack"
 
 # exit status of a JVM started with -XX:+ExitOnOutOfMemoryError when it runs out of memory
 OOM_EXIT_CODE=3
+# exit status of XQTSRunner when the embedded eXist-db fails to start (EXIT_CODE_EXIST_START_FAILED)
+START_FAILED_EXIT_CODE=4
 
 if command -v timeout > /dev/null 2>&1; then
   TIMEOUT_BIN="timeout"
@@ -91,8 +97,9 @@ run_with_timeout() {
   local secs="$1"
   shift
   if [[ -n "$TIMEOUT_BIN" ]]; then
-    "$TIMEOUT_BIN" --kill-after=30 "$secs" "$@"
-    return
+    # exec replaces the background subshell with timeout itself so that the
+    # monitor's `pgrep -P $batch_pid java` sees Java as a direct child.
+    exec "$TIMEOUT_BIN" --kill-after=30 "$secs" "$@"
   fi
 
   "$@" &
@@ -127,6 +134,7 @@ run_with_timeout() {
 # === Parse args ===
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -c|--exist-config) EXIST_CONFIG="$2"; shift 2 ;;
     --xqts-version) XQTS_VERSION="$2"; shift 2 ;;
     --batch-size)   BATCH_SIZE="$2"; shift 2 ;;
     --heap)         HEAP="$2"; shift 2 ;;
@@ -162,6 +170,17 @@ fi
 
 if [[ ! -f "$JAR" ]]; then
   echo "ERROR: Runner JAR not found: $JAR"
+  exit 1
+fi
+
+if [[ -z "$EXIST_CONFIG" ]]; then
+  echo "ERROR: No eXist-db configuration given."
+  echo "Pass --exist-config /path/to/conf.xml (or set EXIST_CONFIG)."
+  exit 1
+fi
+
+if [[ ! -f "$EXIST_CONFIG" ]]; then
+  echo "ERROR: eXist-db configuration file not found or not a regular file: $EXIST_CONFIG"
   exit 1
 fi
 
@@ -216,6 +235,7 @@ BATCHES=$(( (TOTAL + BATCH_SIZE - 1) / BATCH_SIZE ))
 
 echo "=== XQTS Batch Runner ==="
 echo "Parser:     ${PARSER:-antlr2}"
+echo "Config:     $EXIST_CONFIG"
 echo "Version:    $XQTS_VERSION"
 echo "Test sets:  $TOTAL"
 echo "Batch size: $BATCH_SIZE"
@@ -257,6 +277,7 @@ run_batch() {
     "-Dexist.home=$exist_home"
     "-Dexist.parser=${PARSER:-antlr2}"
     "-jar" "$JAR"
+    "--exist-config" "$EXIST_CONFIG"
     "--xqts-version" "$XQTS_VERSION"
     "--test-set" "$batch_sets"
     "--local-dir" "$SCRIPT_DIR/work"
@@ -335,11 +356,14 @@ run_batch() {
     echo "  WARNING: Batch $batch_num ran out of memory (${batch_elapsed}s) [stream $stream_id]; its unfinished test sets have no results"
     echo "  Re-run them one at a time with --resume and a smaller --batch-size to find the test case, and add it to --exclude-test-case"
     return 1
-  elif [[ $exit_code -gt 1 && $exit_code -ne 255 ]]; then
-    echo "  WARNING: Batch $batch_num crashed with code $exit_code (${batch_elapsed}s) [stream $stream_id]"
+  elif [[ $exit_code -eq $START_FAILED_EXIT_CODE ]]; then
+    echo "  WARNING: Batch $batch_num failed to start embedded eXist-db (exit $exit_code, ${batch_elapsed}s) [stream $stream_id]"
+    return 1
+  elif [[ $exit_code -ne 0 ]]; then
+    echo "  WARNING: Batch $batch_num failed with exit code $exit_code (${batch_elapsed}s) [stream $stream_id]"
     return 1
   else
-    # exit 0 = all tests passed, exit 1 = some test failures (normal), exit 255 = runner error (non-fatal)
+    # exit 0 = runner completed (individual test failures are recorded in the JUnit XML)
     echo "  Batch $batch_num completed in ${batch_elapsed}s (exit $exit_code) [stream $stream_id]"
   fi
   return 0

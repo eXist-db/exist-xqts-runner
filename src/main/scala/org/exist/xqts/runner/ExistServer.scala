@@ -100,7 +100,11 @@ object ExistServer {
    */
   def configFile(configFile: Option[Path]): Either[String, Path] = configFile match {
     case Some(file) =>
-      Right(file)
+      if (Files.isRegularFile(file)) {
+        Right(file)
+      } else {
+        Left(s"The eXist-db configuration file does not exist or is not a regular file: ${file.toAbsolutePath}")
+      }
 
     case None =>
       sys.props.get(EXIST_HOME_PROPERTY).map(Paths.get(_)) match {

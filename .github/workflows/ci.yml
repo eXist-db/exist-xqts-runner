@@ -36,7 +36,7 @@ jobs:
       - name: Get the configuration of the embedded eXist-db
         shell: bash
         run: |
-          EXIST_VERSION=$(grep -o 'val existV = .*' build.sbt | grep -o '"[0-9][^"]*"' | tr -d '"')
+          EXIST_VERSION=$(sbt --error 'print existVersion' | tr -d '\r')
           curl --fail --silent --show-error --location --output exist-conf.xml \
             "https://raw.githubusercontent.com/eXist-db/exist/eXist-${EXIST_VERSION}/exist-distribution/src/main/config/conf.xml"
       - name: Test

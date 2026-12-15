@@ -48,10 +48,13 @@ developers := List(
 
 versionScheme := Some("semver-spec")
 
+// The eXist-db version to build against: a release by default, or e.g. -Dexist.version=7.0.0-SNAPSHOT
+// to test eXist's develop branch from the local Maven repository.
+val existVersion = settingKey[String]("The eXist-db version to build against")
+existVersion := sys.props.getOrElse("exist.version", "7.0.0-beta5")
+
 libraryDependencies ++= {
-  // the eXist-db version to build against: a release by default, or e.g. -Dexist.version=7.0.0-SNAPSHOT
-  // to test eXist's develop branch from the local Maven repository
-  val existV = sys.props.getOrElse("exist.version", "7.0.0-beta5")
+  val existV = existVersion.value
   val existCore = "org.exist-db" % "exist-core" % existV
 
   Seq(

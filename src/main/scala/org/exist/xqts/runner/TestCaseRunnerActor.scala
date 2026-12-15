@@ -37,7 +37,6 @@ import org.exist.dom.memtree.DocumentImpl
 import org.exist.xqts.runner.AssertTypeParser.TypeNode.{ExistTypeDescription, ExplicitExistTypeDescription, WildcardExistTypeDescription}
 import org.exist.xqts.runner.CommonResourceCacheActor.{CachedResource, GetResource, ResourceGetError}
 import org.exist.xqts.runner.XQTSRunnerActor.{RanTestCase, RunningTestCase}
-import org.exist.xquery.Cardinality
 import org.xmlunit.XMLUnitException
 import org.xmlunit.diff.{Comparison, ComparisonType, DefaultComparisonFormatter}
 
@@ -1631,24 +1630,6 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
         yield seq.itemAt(i).getType
     }
 
-    def matchCardinality(expectedType: ExistTypeDescription, count: Int): Boolean = {
-      expectedType match {
-        case WildcardExistTypeDescription =>
-          true
-        case ExplicitExistTypeDescription(_, _, expectedCardinality) =>
-          expectedCardinality.getOrElse(Cardinality.EXACTLY_ONE) match {
-            case Cardinality.ZERO_OR_ONE =>
-              count <= 1
-            case Cardinality.EXACTLY_ONE =>
-              count == 1
-            case Cardinality.ONE_OR_MORE =>
-              count >= 1
-            case Cardinality.ZERO_OR_MORE =>
-              count >= 0
-          }
-      }
-    }
-
     def matchType(expectedType: ExistTypeDescription, actualTypes: Seq[Int]): Boolean = {
       if (expectedType.hasParameterTypes) {
         logger.warn("assert-type has parameter types, but eXist-db does not correctly support parameter types. Ignoring parameter types. NOTE: this may lead to false positives in test results!")
@@ -1667,8 +1648,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
 
       // query result returned an empty sequence
       case Right(Success(expectedType)) if (actual.isEmpty) =>
-        if (expectedType == WildcardExistTypeDescription || expectedType.asInstanceOf[ExplicitExistTypeDescription].base == Type.EMPTY_SEQUENCE) {
-          // OK, we expected empty
+        if (expectedType.matchesEmptySequence) {
+          // OK, we expected empty-sequence() or a ?/* cardinality
           PassResult(testSetName, testCaseName, compilationTime, executionTime)
         } else {
           // NOT OK, we expected something else
@@ -1678,7 +1659,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
       // query result returned a non-empty sequence
       case Right(Success(expectedType)) =>
         val actualTypes = getTypes(actual)
-        if (matchCardinality(expectedType, actualTypes.size)) {
+        if (expectedType.matchesCardinality(actualTypes.size)) {
           if (matchType(expectedType, actualTypes)) {
             // OK, all types in the sequence matched
             PassResult(testSetName, testCaseName, compilationTime, executionTime)

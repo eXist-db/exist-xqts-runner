@@ -39,14 +39,31 @@ object AssertTypeParser {
 
     sealed trait ExistTypeDescription {
       def hasParameterTypes: Boolean
+      def matchesCardinality(count: Int): Boolean
+      def matchesEmptySequence: Boolean
     }
 
     case class ExplicitExistTypeDescription(base: ExistTypeType, parameterTypes: Option[Seq[ExistTypeDescription]], cardinality: Option[ExistCardinality]) extends ExistTypeDescription {
-      override def hasParameterTypes = parameterTypes.map(_.nonEmpty).getOrElse(false)
+      override def hasParameterTypes: Boolean = parameterTypes.exists(_.nonEmpty)
+
+      override def matchesCardinality(count: Int): Boolean =
+        cardinality.getOrElse(ExistCardinality.EXACTLY_ONE) match {
+          case ExistCardinality.ZERO_OR_ONE => count <= 1
+          case ExistCardinality.EXACTLY_ONE => count == 1
+          case ExistCardinality.ONE_OR_MORE => count >= 1
+          case ExistCardinality.ZERO_OR_MORE => count >= 0
+          case ExistCardinality.EMPTY_SEQUENCE => count == 0
+          case _ => false
+        }
+
+      override def matchesEmptySequence: Boolean =
+        base == ExistType.EMPTY_SEQUENCE || matchesCardinality(0)
     }
 
     case object WildcardExistTypeDescription extends ExistTypeDescription {
-      override def hasParameterTypes = false
+      override def hasParameterTypes: Boolean = false
+      override def matchesCardinality(count: Int): Boolean = true
+      override def matchesEmptySequence: Boolean = true
     }
   }
 

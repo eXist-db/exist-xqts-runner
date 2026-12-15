@@ -413,7 +413,7 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
           captureText = true
 
         case END_ELEMENT if (currentTestCase.nonEmpty && asyncReader.getLocalName == ELEM_TEST) =>
-          val testValue = currentText.flatMap(text => Some(Left(text))).orElse(currentFile.map(Right(_)))
+          val testValue = currentText.map(Left(_)).orElse(currentFile.map(Right(_))).orElse(Some(Left("")))
           if (currentTestIsUpdate) {
             currentTestCase = currentTestCase.map(testCase => testCase.copy(updateTests = testCase.updateTests ++ testValue.toSeq))
           } else {
@@ -580,11 +580,8 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
         case END_ELEMENT if (asyncReader.getLocalName == ELEM_ASSERT_TRUE) =>
           currentResult = currentResult.map(addAssertion(_)(AssertTrue))
 
-        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_ANY_OF) =>
-          currentResult = currentResult.map(stepOutAssertions)
-
-        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_NOT) =>
-          currentResult = currentResult.map(stepOutAssertions)
+        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_ANY_OF || asyncReader.getLocalName == ELEM_NOT) =>
+          currentResult = currentResult.map(XQTS3TestSetParserActor.stepOutAssertions)
 
         case START_ELEMENT if (currentResult.nonEmpty && asyncReader.getLocalName == ELEM_ERROR) =>
           val code = asyncReader.getAttributeValue(ATTR_CODE)
@@ -663,41 +660,8 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
       }
     }
 
-    def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] = {
-      currentAssertions.peekOption match {
-        case Some(head) if (head.isInstanceOf[Assertions] && !assertion.isInstanceOf[Assertions]) =>
-          // head of the stack is itself a list of assertions, and the assertion to add is not a list of assertions
-          currentAssertions.replace(head.asInstanceOf[Assertions] :+ assertion)
-
-        case Some(Not(None)) =>
-          // head of the stack is a Not assertion which is empty, so wrap this assertion in the Not assertion
-          currentAssertions.replace(Not(Some(assertion)))
-
-        case Some(_) =>
-          currentAssertions.push(assertion)
-
-        case None =>
-          Stack(assertion)
-      }
-    }
-
-    def stepOutAssertions(currentAssertions: Stack[Result]): Stack[Result] = {
-      if (currentAssertions.size >= 2) {
-        if (currentAssertions.peek.isInstanceOf[Assertions]) {
-          val (prevHead, stack) = currentAssertions.pop()
-          val head = stack.peek
-          if (head.isInstanceOf[Assertions]) {
-            stack.replace(head.asInstanceOf[Assertions] :+ prevHead)
-          } else {
-            throw XQTSParseException("Unable to associate assertions object to non-assertions object")
-          }
-        } else {
-          throw XQTSParseException("Unable to associate non-assertions object")
-        }
-      } else {
-        currentAssertions
-      }
-    }
+    def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] =
+      XQTS3TestSetParserActor.addAssertion(currentAssertions)(assertion)
 
     val bufIO = cats.effect.Resource.make(IO {
       ByteBuffer.allocate(xmlParserBufferSize)
@@ -734,4 +698,45 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
 
 object XQTS3TestSetParserActor {
   case class ParseTestSet(testSetRef: TestSetRef, testCases: Either[Set[String], Pattern], features: Set[Feature], specs: Set[Spec], xmlVersions: Set[XmlVersion], xsdVersions: Set[XsdVersion], excludeTestCases: Set[String], globalEnvironments: Map[String, Environment], manager: ActorRef)
+
+  private def isAssertionContainer(assertion: Result): Boolean = assertion match {
+    case _: Assertions | Not(None) => true
+    case _ => false
+  }
+
+  private[runner] def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] = {
+    currentAssertions.peekOption match {
+      case Some(_) if isAssertionContainer(assertion) =>
+        currentAssertions.push(assertion)
+      case Some(head: Assertions) =>
+        currentAssertions.replace(head :+ assertion)
+      case Some(Not(None)) =>
+        currentAssertions.replace(Not(Some(assertion)))
+      case Some(_) =>
+        currentAssertions.push(assertion)
+      case None =>
+        Stack(assertion)
+    }
+  }
+
+  private[runner] def stepOutAssertions(currentAssertions: Stack[Result]): Stack[Result] = {
+    if (currentAssertions.size >= 2) {
+      val (prevHead, stack) = currentAssertions.pop()
+      prevHead match {
+        case _: Assertions | _: Not =>
+          stack.peek match {
+            case head: Assertions =>
+              stack.replace(head :+ prevHead)
+            case Not(None) =>
+              stack.replace(Not(Some(prevHead)))
+            case _ =>
+              throw XQTSParseException("Unable to associate assertions object to non-assertions object")
+          }
+        case _ =>
+          throw XQTSParseException("Unable to associate non-assertions object")
+      }
+    } else {
+      currentAssertions
+    }
+  }
 }

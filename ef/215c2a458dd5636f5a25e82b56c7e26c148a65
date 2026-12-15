@@ -1,0 +1,24 @@
+README.md
+  s_07b969686afed3::t_ccd7c23b0f360c 31-32,34-36,38,42,44,50
+  s_07b969686afed3::t_1894d6c78e5122 86
+build.sbt
+  s_07b969686afed3::t_505250245d3d0d 51-55,57
+.github/workflows/ci.yml
+  s_07b969686afed3::t_f6966eb86e2bdd 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef215c2a458dd5636f5a25e82b56c7e26c148a65",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

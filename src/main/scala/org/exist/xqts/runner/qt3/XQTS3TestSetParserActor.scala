@@ -648,7 +648,7 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
                   // the test-set file's own name here (as was done previously)
                   // would split one test set's results across two keys whenever
                   // the two names differ.
-                  testCaseRunnerActor ! RunTestCase(testSetRef, testCase, manager)
+                  testCaseRunnerActor ! RunTestCase(testSetRef, testCase.copy(dependencies = allDependencies), manager)
                 } else {
                   // assumption failed
                   //TODO(AR) replace these two messages with AssumptionFailed() - and let the manager deal with it

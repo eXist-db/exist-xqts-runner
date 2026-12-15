@@ -418,7 +418,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                     variableDeclarations,
                     testCase.environment.map(_.decimalFormats).getOrElse(List.empty),
                     testCase.modules,
-                    testCase.dependencies.filter(_.`type` == DependencyType.Feature).headOption.nonEmpty
+                    TestCaseRunnerActor.requiresXPath1Compatibility(testCase.dependencies)
                   )
                 )
               )
@@ -1970,6 +1970,14 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
 
 object TestCaseRunnerActor {
   private val logger = Logger(TestCaseRunnerActor.getClass)
+
+  private[runner] def requiresXPath1Compatibility(dependencies: Seq[Dependency]): Boolean = {
+    dependencies.exists(d =>
+      d.`type` == DependencyType.Feature &&
+        d.value == Feature.XPath_1_0_Compatibility.xqtsName &&
+        d.satisfied
+    )
+  }
 
   case class RunTestCase(testSetRef: TestSetRef, testCase: TestCase, manager: ActorRef)
 

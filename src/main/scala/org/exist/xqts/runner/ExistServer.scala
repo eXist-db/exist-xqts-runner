@@ -38,8 +38,11 @@ import javax.xml.transform.OutputKeys
 import org.exist.dom.memtree.DocumentImpl
 import org.exist.storage.txn.Txn
 import org.exist.xmldb.XmldbURI
-import org.exist.xqts.runner.XQTSParserActor.{DecimalFormat, Module, Namespace}
+import org.exist.xqts.runner.XQTSParserActor.{DecimalFormat, Environment, Module, Namespace}
 import org.exist.xquery.value._
+import java.nio.ByteBuffer
+import java.nio.charset.{CharacterCodingException, CodingErrorAction}
+import org.exist.xquery.ErrorCodes
 
 object ExistServer {
   type ExecutionTime = Long
@@ -200,9 +203,59 @@ class ExistServer(configFile: Path) {
   }
 }
 
-private object ExistConnection {
+private[runner] object ExistConnection {
   def apply(brokerRes: Resource[IO, DBBroker], contextAttributesSupplier: () => Map[String, AnyRef] = () => Map.empty) =
     new ExistConnection(brokerRes, contextAttributesSupplier)
+
+  @throws[XPathException]
+  private[runner] def decodeTextResource(uri: String, data: Array[Byte], charset: Charset): Reader = {
+    val decoder = charset.newDecoder()
+      .onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+    val decoded = try {
+      decoder.decode(ByteBuffer.wrap(data)).toString
+    } catch {
+      case e: CharacterCodingException =>
+        throw new XPathException(ErrorCodes.FOUT1190, s"Cannot decode text resource '$uri' using charset ${charset.name()}: ${e.getMessage}", e)
+    }
+    val withoutBom = if (decoded.nonEmpty && decoded.charAt(0) == '\uFEFF') decoded.substring(1) else decoded
+    validateXmlCharacters(uri, withoutBom)
+    new StringReader(withoutBom)
+  }
+
+  @throws[XPathException]
+  private def validateXmlCharacters(uri: String, text: String): Unit = {
+    var i = 0
+    while (i < text.length) {
+      val c = text.charAt(i)
+      val valid =
+        c == 0x9 || c == 0xA || c == 0xD ||
+          (c >= 0x20 && c <= 0xD7FF) ||
+          (c >= 0xE000 && c <= 0xFFFD)
+      if (valid) {
+        i += 1
+      } else if (Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text.charAt(i + 1))) {
+        i += 2
+      } else {
+        throw new XPathException(
+          ErrorCodes.FOUT1190,
+          f"Text resource '$uri' contains character not permitted in XML: U+${c.toInt}%04X"
+        )
+      }
+    }
+  }
+
+  @throws[XPathException]
+  private[runner] def unwrapParsedDocument(uri: String, parsed: Either[ExistServerException, DocumentImpl]): DocumentImpl = {
+    parsed match {
+      case Right(doc) => doc
+      case Left(err) =>
+        throw new XPathException(ErrorCodes.FODC0002, s"Cannot parse document '$uri': ${err.getMessage}", err.t)
+    }
+  }
+
+  private[runner] def defaultCollationUri(environment: Option[Environment]): Option[String] =
+    environment.flatMap(_.collation).filter(_.default).map(_.uri.toString)
 }
 
 /**
@@ -297,14 +350,15 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
                     cacheCompiled: Boolean,
                     staticBaseUri: Option[String],
                     contextSequence: Option[Sequence],
-                    availableDocuments: Seq[(String, DocumentImpl)] = Seq.empty,
+                    availableDocuments: Seq[(String, Array[Byte])] = Seq.empty,
                     availableCollections: Seq[(String, List[DocumentImpl])] = Seq.empty,
-                    availableTextResources: Seq[(String, Charset, String)] = Seq.empty,
+                    availableTextResources: Seq[(String, Charset, Array[Byte])] = Seq.empty,
                     namespaces: Seq[Namespace] = Seq.empty,
                     externalVariables: Seq[(String, Sequence)] = Seq.empty,
                     decimalFormats: Seq[DecimalFormat] = Seq.empty,
                     modules: Seq[Module] = Seq.empty,
-                    xpath1Compatibility: Boolean = false
+                    xpath1Compatibility: Boolean = false,
+                    defaultCollation: Option[String] = None
                   ): Either[ExistServerException, Result] = {
 
     /**
@@ -522,23 +576,27 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
      */
     def setupContext(context: XQueryContext)(
       staticBaseUri: Option[String],
-      availableDocuments: Seq[(String, DocumentImpl)],
+      availableDocuments: Seq[(String, Array[Byte])],
       availableCollections: Seq[(String, List[DocumentImpl])],
-      availableTextResources: Seq[(String, Charset, String)],
+      availableTextResources: Seq[(String, Charset, Array[Byte])],
       namespaces: Seq[Namespace],
       externalVariables: Seq[(String, Sequence)],
       decimalFormats: Seq[DecimalFormat],
       modules: Seq[Module],
-      xpath1Compatibility: Boolean
+      xpath1Compatibility: Boolean,
+      defaultCollation: Option[String]
     ): XQueryContext = {
 
       // Turn on/off XPath 1.0 backwards compatibility.
       context.setBackwardsCompatibility(xpath1Compatibility)
 
-      // set dynamically available documents
+      // set dynamically available documents (parsed lazily so malformed XML fixtures raise FODC0002 on fn:doc,
+      // and memoized per query execution to preserve fn:doc node identity stability)
       type DocumentSupplier = TriFunctionE[DBBroker, Txn, String, com.evolvedbinary.j8fu.Either[DocumentImpl, org.exist.dom.persistent.DocumentImpl], XPathException]
-      for ((uri, doc) <- availableDocuments) {
-        val supplier: DocumentSupplier = (_, _, _) => com.evolvedbinary.j8fu.Either.Left(doc)
+      for ((uri, rawXml) <- availableDocuments) {
+        lazy val parsed: Either[ExistServerException, DocumentImpl] = SAXParser.parseXml(rawXml)
+        val supplier: DocumentSupplier = (_, _, docUri) =>
+          com.evolvedbinary.j8fu.Either.Left(ExistConnection.unwrapParsedDocument(docUri, parsed))
         context.addDynamicallyAvailableDocument(uri, supplier)
       }
 
@@ -551,15 +609,19 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
         context.addDynamicallyAvailableCollection(uri, supplier)
       }
 
-      // set dynamically available text resources
+      // set dynamically available text resources (decoded lazily with strict error reporting)
       type TextResourceSupplier = QuadFunctionE[DBBroker, Txn, String, Charset, Reader, XPathException]
-      for ((uri, charset, text) <- availableTextResources) {
-        val supplier: TextResourceSupplier = (_, _, _, _) => new StringReader(text)
+      for ((uri, charset, data) <- availableTextResources) {
+        val supplier: TextResourceSupplier = (_, _, resourceUri, requestedCharset) =>
+          ExistConnection.decodeTextResource(resourceUri, data, Option(requestedCharset).getOrElse(charset))
         context.addDynamicallyAvailableTextResource(uri, charset, supplier)
       }
 
       // set the static base uri
-      staticBaseUri.map(baseUri => context.setBaseURI(new AnyURIValue(baseUri)))
+      staticBaseUri.foreach(baseUri => context.setBaseURI(new AnyURIValue(baseUri)))
+
+      // set the default collation (after static base URI so relative URIs resolve against it)
+      defaultCollation.foreach(context.setDefaultCollation)
 
       // setup any static namespace
       for (namespace <- namespaces) {
@@ -603,7 +665,7 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
 
     val source = new StringSource(query)
     val fnConfigureContext: XQueryContext => XQueryContext = { ctx =>
-      val configured = setupContext(ctx)(staticBaseUri, availableDocuments, availableCollections, availableTextResources, namespaces, externalVariables, decimalFormats, modules, xpath1Compatibility)
+      val configured = setupContext(ctx)(staticBaseUri, availableDocuments, availableCollections, availableTextResources, namespaces, externalVariables, decimalFormats, modules, xpath1Compatibility, defaultCollation)
       // Set global context attributes (e.g., ft.stopWordURIMap, ft.thesaurusURIMap from XQFTTS catalog)
       for ((key, value) <- contextAttributesSupplier()) {
         configured.setAttribute(key, value.asInstanceOf[Object])

@@ -381,12 +381,15 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
           .flatMap(_.staticBaseUri.orElse(Some(testCase.file.toUri.toString)))
           .filterNot(_ == "#UNDEFINED")
 
+        // get the default collation if declared in the environment
+        val defaultCollation = ExistConnection.defaultCollationUri(testCase.environment)
+
         // execute the query
-        getContextSequence(connection)(testCase, resolvedEnvironment).flatMap(contextSequence =>
-          getDynamicContextAvailableDocuments(connection)(testCase, resolvedEnvironment).flatMap(availableDocuments =>
-            getDynamicContextAvailableCollections(connection)(testCase, resolvedEnvironment).flatMap(availableCollections =>
-              getDynamicContextAvailableTextResources(connection)(testCase, resolvedEnvironment).flatMap(availableTextResources =>
-                getVariableDeclarations(connection)(testCase, resolvedEnvironment).flatMap(variableDeclarations =>
+        getDynamicContextAvailableDocuments(connection)(testCase, resolvedEnvironment).flatMap(availableDocuments =>
+          getDynamicContextAvailableCollections(connection)(testCase, resolvedEnvironment).flatMap(availableCollections =>
+            getDynamicContextAvailableTextResources(connection)(testCase, resolvedEnvironment).flatMap(availableTextResources =>
+              getVariableDeclarations(connection)(testCase, resolvedEnvironment).flatMap(variableDeclarations =>
+                getContextSequence(connection)(testCase, resolvedEnvironment, baseUri, availableDocuments, availableCollections, availableTextResources, variableDeclarations, defaultCollation).flatMap(contextSequence =>
                   connection.executeQuery(
                     queryString,
                     false,
@@ -399,7 +402,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
                     variableDeclarations,
                     testCase.environment.map(_.decimalFormats).getOrElse(List.empty),
                     testCase.modules,
-                    testCase.dependencies.filter(_.`type` == DependencyType.Feature).headOption.nonEmpty
+                    testCase.dependencies.filter(_.`type` == DependencyType.Feature).headOption.nonEmpty,
+                    defaultCollation
                   )
                 )
               )
@@ -791,15 +795,43 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param resolvedEnvironment the environment resources for the test-case.
    * @return the context sequence if present, or an exception
    */
-  private def getContextSequence(connection: ExistConnection)(testCase: TestCase, resolvedEnvironment: ResolvedEnvironment): Either[ExistServerException, Option[Sequence]] = {
+  private def getContextSequence(connection: ExistConnection)(
+    testCase: TestCase,
+    resolvedEnvironment: ResolvedEnvironment,
+    baseUri: Option[String],
+    availableDocuments: Seq[(String, Array[Byte])],
+    availableCollections: Seq[(String, List[DocumentImpl])],
+    availableTextResources: Seq[(String, Charset, Array[Byte])],
+    externalVariables: Seq[(String, Sequence)],
+    defaultCollation: Option[String]
+  ): Either[ExistServerException, Option[Sequence]] = {
     testCase.environment match {
       case Some(env) if (env.name == "empty") =>
         Right(None)
 
       case Some(env) =>
-        env.sources.filter(_.role.filter(Role.isContextItem(_)).nonEmpty).headOption
+        env.sources.find(_.role.exists(Role.isContextItem))
           .map(resolveSource(resolvedEnvironment, _))
           .map(_.flatMap(resolvedSource => SAXParser.parseXml(resolvedSource.data)).map(doc => Option(doc.asInstanceOf[Sequence])))
+          .orElse(env.contextItem.map { selectExpr =>
+            connection.executeQuery(
+              selectExpr,
+              false,
+              baseUri,
+              None,
+              availableDocuments,
+              availableCollections,
+              availableTextResources,
+              env.namespaces,
+              externalVariables,
+              env.decimalFormats,
+              Seq.empty,
+              false,
+              defaultCollation
+            ).flatMap(_.result.leftMap(queryError =>
+              ExistServerException(new IllegalStateException(s"Could not evaluate context-item select '$selectExpr': ${queryError.errorCode}: ${queryError.message}"))
+            )).map(Option(_))
+          })
           .getOrElse(Right[ExistServerException, Option[Sequence]](Option.empty[Sequence]))
 
       case None => Right[ExistServerException, Option[Sequence]](Option.empty[Sequence])
@@ -861,8 +893,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param resolvedEnvironment the environment resources for the test-case.
    * @return the dynamically available documents, or an exception
    */
-  private def getDynamicContextAvailableDocuments(connection: ExistConnection)(testCase: TestCase, resolvedEnvironment: ResolvedEnvironment): Either[ExistServerException, List[(String, DocumentImpl)]] = {
-    val initAccum: Either[ExistServerException, List[(String, DocumentImpl)]] = Right(List.empty)
+  private def getDynamicContextAvailableDocuments(@unused connection: ExistConnection)(testCase: TestCase, resolvedEnvironment: ResolvedEnvironment): Either[ExistServerException, List[(String, Array[Byte])]] = {
+    val initAccum: Either[ExistServerException, List[(String, Array[Byte])]] = Right(List.empty)
     testCase.environment
       // a source with a uri is retrievable via fn:doc even when it also fills a role,
       // e.g. fn-transform-20 binds $staticbaseuri and resolves it by stylesheet-location
@@ -875,9 +907,8 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
             x.uri
               .flatMap(uri => resolvedEnvironment.resolvedSources.find(_.path == x.file)
                 .map(resolvedSource => (uri, resolvedSource.data))
-                .map { case (uri, data) => SAXParser.parseXml(data).map(doc => (uri, doc)) }
               )
-              .map(_.map(result => result +: results))
+              .map(result => Right(result +: results))
               .getOrElse(Left(ExistServerException(new IllegalStateException(s"Could not resolve source ${x.file}"))))
         }
       }
@@ -891,14 +922,13 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
    * @param resolvedEnvironment the environment resources for the test-case.
    * @return the dynamically available text resources, or an exception
    */
-  private def getDynamicContextAvailableTextResources(@unused connection: ExistConnection)(testCase: TestCase, resolvedEnvironment: ResolvedEnvironment): Either[ExistServerException, List[(String, Charset, String)]] = {
-    def toString(data: Array[Byte], encoding: Option[String]): Either[ExistServerException, (Charset, String)] = {
+  private def getDynamicContextAvailableTextResources(@unused connection: ExistConnection)(testCase: TestCase, resolvedEnvironment: ResolvedEnvironment): Either[ExistServerException, List[(String, Charset, Array[Byte])]] = {
+    def resolveCharset(encoding: Option[String]): Either[ExistServerException, Charset] = {
       Either.catchNonFatal(encoding.map(Charset.forName).getOrElse(UTF_8))
-        .map(charset => (charset, new String(data, charset)))
         .leftMap(ExistServerException(_))
     }
 
-    val initAccum: Either[ExistServerException, List[(String, Charset, String)]] = Right(List.empty)
+    val initAccum: Either[ExistServerException, List[(String, Charset, Array[Byte])]] = Right(List.empty)
     testCase.environment
       .map(env => env.resources)
       .getOrElse(List.empty)
@@ -907,7 +937,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
           case error@Left(_) => error
           case Right(results) =>
             resolvedEnvironment.resolvedResources.find(_.path == x.file)
-              .map(resolvedResource => toString(resolvedResource.data, x.encoding).map { case (charset, string) => (x.uri, charset, string) })
+              .map(resolvedResource => resolveCharset(x.encoding).map(charset => (x.uri, charset, resolvedResource.data)))
               .map(_.map(result => result +: results))
               .getOrElse(Left(ExistServerException(new IllegalStateException(s"Could not resolve resource ${x.file} with encoding ${x.encoding.getOrElse("UTF-8")}"))))
         }

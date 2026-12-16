@@ -1,0 +1,29 @@
+src/main/scala/org/exist/xqts/runner/XQTSRunner.scala
+  s_07b969686afed3::t_fbe4ebbc368c2e 448
+  s_07b969686afed3::t_a037c0aaa37173 280-293
+src/main/scala/org/exist/xqts/runner/RunnerInfo.scala
+  s_07b969686afed3::t_d1f07f6051a92a 117
+  s_07b969686afed3::t_621a744c120eb1 169
+src/main/scala/org/exist/xqts/runner/Checksum.scala
+  s_07b969686afed3::t_57d56311b952b6 93-101
+  s_07b969686afed3::t_b54e93a2ace1a2 26
+  s_07b969686afed3::t_337bc3b231773e 92
+src/test/scala/org/exist/xqts/runner/ChecksumSpec.scala
+  s_07b969686afed3::t_314a9de46461ad 1-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "027a47be0eb9c02aa06e80695d560a672141dc43",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

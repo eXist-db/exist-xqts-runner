@@ -38,7 +38,6 @@ import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 import org.exist.xqts.runner.XQTSParserActor.XsdVersion._
 import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor
 
-import scala.language.postfixOps
 import scala.util.Try
 
 /**
@@ -128,13 +127,13 @@ object XQTSRunner {
   private val DEFAULT_XSD_VERSIONS = Seq.empty
 
   // Converters used for parsing the command line arguments.
-  private implicit val xqtsVersionRead: scopt.Read[XQTSVersion] = scopt.Read.reads(XQTSVersion.from(_))
-  private implicit val pathRead: scopt.Read[Path] = scopt.Read.reads(Paths.get(_))
-  private implicit val patternRead: scopt.Read[Pattern] = scopt.Read.reads(Pattern.compile(_))
-  private implicit val featureRead: scopt.Read[Feature] = scopt.Read.reads(Feature.fromXqtsName(_))
-  private implicit val specRead: scopt.Read[Spec] = scopt.Read.reads(Spec.withName(_))
-  private implicit val xmlVersionRead: scopt.Read[XmlVersion] = scopt.Read.reads(XmlVersion.withName(_))
-  private implicit val xsdVersionRead: scopt.Read[XsdVersion] = scopt.Read.reads(XsdVersion.withName(_))
+  private given xqtsVersionRead: scopt.Read[XQTSVersion] = scopt.Read.reads(XQTSVersion.from(_))
+  private given pathRead: scopt.Read[Path] = scopt.Read.reads(Paths.get(_))
+  private given patternRead: scopt.Read[Pattern] = scopt.Read.reads(Pattern.compile(_))
+  private given featureRead: scopt.Read[Feature] = scopt.Read.reads(Feature.fromXqtsName(_))
+  private given specRead: scopt.Read[Spec] = scopt.Read.reads(Spec.valueOf(_))
+  private given xmlVersionRead: scopt.Read[XmlVersion] = scopt.Read.reads(XmlVersion.valueOf(_))
+  private given xsdVersionRead: scopt.Read[XsdVersion] = scopt.Read.reads(XsdVersion.valueOf(_))
 
   private def fileExists(f: Path): Either[String, Unit] = if (Files.exists(f)) {
     Right(())
@@ -456,8 +455,8 @@ private class XQTSRunner {
 
     def download(xqtsUrl: String, sha256: String, xqtsLocalPath: Path): Either[Throwable, Path] = {
       def getFile(dest: Path): Path = {
-        import sys.process._
-        new URL(xqtsUrl) #> dest.toFile !!;
+        import scala.sys.process.*
+        (new URL(xqtsUrl) #> dest.toFile).!!
         dest
       }
 

@@ -87,7 +87,7 @@ object Checksum {
       }
     }
 
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
 
     checksumIO
       .attempt

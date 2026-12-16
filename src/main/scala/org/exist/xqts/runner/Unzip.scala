@@ -104,7 +104,7 @@ object Unzip {
             }
         }
 
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
 
     unzipIO
       .unsafeRunSync()

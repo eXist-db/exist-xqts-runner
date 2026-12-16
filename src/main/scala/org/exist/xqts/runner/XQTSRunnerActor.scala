@@ -24,10 +24,10 @@ import XQTSRunnerActor._
 import scala.util.control.NonFatal
 import org.apache.pekko.routing.FromConfig
 import org.exist.xqts.runner.TestCaseRunnerActor.TestResult
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
+import org.exist.xqts.runner.XQTSParserActor.Feature
+import org.exist.xqts.runner.XQTSParserActor.Spec
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion
+import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 import org.exist.xqts.runner.XQTSParserActor.{Parse, ParseComplete, TestSetRef}
 import org.exist.xqts.runner.XQTSResultsSerializerActor.{FinalizeSerialization, FinishedSerialization, SerializedTestSetResults, TestSetResults}
 import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor

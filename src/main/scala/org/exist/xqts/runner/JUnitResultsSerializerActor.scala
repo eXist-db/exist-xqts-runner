@@ -73,7 +73,7 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
           Some(t)
         })
 
-      implicit val runtime = IORuntime.global
+      given IORuntime = IORuntime.global
 
       serializeIo.unsafeRunSync() match {
         case None =>
@@ -96,7 +96,7 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
         .map { case (_, htmlDir) => htmlDir }
         .attempt
 
-      implicit val runtime = IORuntime.global
+      given IORuntime = IORuntime.global
 
       aggregateIO.unsafeRunSync() match {
         case Right(htmlDir) =>

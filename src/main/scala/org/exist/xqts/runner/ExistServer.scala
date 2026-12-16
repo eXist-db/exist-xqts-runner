@@ -368,7 +368,7 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
         }
       }
     }
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
     Try(res.unsafeRunSync()).toEither.left.map(t => ExistServerException(t))
   }
 
@@ -737,7 +737,7 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
       }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
     val queryResult = res.unsafeRunSync()
     queryResult
   }
@@ -872,7 +872,7 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
     }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
     res.unsafeRunSync()
   }
 }

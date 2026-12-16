@@ -17,10 +17,10 @@
 
 package org.exist.xqts.runner
 
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
+import org.exist.xqts.runner.XQTSParserActor.Feature
+import org.exist.xqts.runner.XQTSParserActor.Spec
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion
+import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 import org.exist.xqts.runner.XQTSParserActor._
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec

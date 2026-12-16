@@ -24,11 +24,11 @@ import org.apache.pekko.actor.Actor
 
 import javax.xml.namespace.QName
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.XQTSParserActor.DependencyType.DependencyType
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
+import org.exist.xqts.runner.XQTSParserActor.DependencyType
+import org.exist.xqts.runner.XQTSParserActor.Feature
+import org.exist.xqts.runner.XQTSParserActor.Spec
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion
+import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 
 import scala.annotation.unused
 
@@ -51,10 +51,8 @@ object XQTSParserActor {
 
   case class ParseComplete(xqtsVersion: XQTSVersion, xqtsPath: Path, matchedTestSets: Int)
 
-  object Validation extends Enumeration {
-    type Validation = Value
-    val strict, lax, skip = Value
-  }
+  enum Validation:
+    case strict, lax, skip
 
   object Role {
     def parse(role: String): Role = {
@@ -83,7 +81,7 @@ object XQTSParserActor {
 
   case class Schema(uri: Option[AnyURIValue], file: Option[Path], xsdVersion: Float = 1.0f, description: Option[String] = None, created: Option[Created] = None, modifications: List[Modified] = List.empty)
 
-  case class Source(role: Option[Role], file: Path, uri: Option[String], validation: Option[Validation.Validation] = None, mutable: Boolean = false, declared: Boolean = false, description: Option[String] = None, created: Option[Created] = None, modifications: List[Modified] = List.empty)
+  case class Source(role: Option[Role], file: Path, uri: Option[String], validation: Option[Validation] = None, mutable: Boolean = false, declared: Boolean = false, description: Option[String] = None, created: Option[Created] = None, modifications: List[Modified] = List.empty)
 
   case class Resource(file: Path, uri: String, mediaType: Option[String] = None, encoding: Option[String], description: Option[String] = None, created: Option[Created] = None, modifications: List[Modified] = List.empty)
 
@@ -178,49 +176,38 @@ object XQTSParserActor {
   /**
    * Enumeration of XQTS dependency types.
    */
-  object DependencyType extends Enumeration {
+  enum DependencyType(val xqtsName: String):
+    case Calendar extends DependencyType("calendar")
+    case CollectionStability extends DependencyType("collection-stability")
+    case DefaultLanguage extends DependencyType("default-language")
+    case DirectoryAsCollectionUri extends DependencyType("directory-as-collection-uri")
+    case Feature extends DependencyType("feature")
+    case FormatIntegerSequence extends DependencyType("format-integer-sequence")
+    case Language extends DependencyType("language")
+    case Limits extends DependencyType("limits")
+    case Spec extends DependencyType("spec")
+    case SchemaAware extends DependencyType("schemaAware")
+    case UnicodeVersion extends DependencyType("unicode-version")
+    case UnicodeNormalizationForm extends DependencyType("unicode-normalization-form")
+    case XmlVersion extends DependencyType("xml-version")
+    case XsdVersion extends DependencyType("xsd-version")
+    case Revalidation extends DependencyType("revalidation")
+    case Put extends DependencyType("put")
 
-    import scala.language.implicitConversions
-
-    protected case class DependencyTypeVal(xqtsName: String) extends super.Val
-
-    implicit def valueToDependencyTypeVal(x: Value): DependencyTypeVal = x.asInstanceOf[DependencyTypeVal]
-
-    type DependencyType = DependencyTypeVal
-
+  object DependencyType:
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): DependencyType = {
-      this.values.find(_.xqtsName == xqtsName) match {
-        case Some(dependencyType) => dependencyType
-        case None => throw new IllegalArgumentException(s"No dependency type with XQTS name: $xqtsName")
-      }
-    }
-
-    val Calendar = DependencyTypeVal("calendar")
-    val CollectionStability = DependencyTypeVal("collection-stability")
-    val DefaultLanguage = DependencyTypeVal("default-language")
-    val DirectoryAsCollectionUri = DependencyTypeVal("directory-as-collection-uri")
-    val Feature = DependencyTypeVal("feature")
-    val FormatIntegerSequence = DependencyTypeVal("format-integer-sequence")
-    val Language = DependencyTypeVal("language")
-    val Limits = DependencyTypeVal("limits")
-    val Spec = DependencyTypeVal("spec")
-    val SchemaAware = DependencyTypeVal("schemaAware")
-    val UnicodeVersion = DependencyTypeVal("unicode-version")
-    val UnicodeNormalizationForm = DependencyTypeVal("unicode-normalization-form")
-    val XmlVersion = DependencyTypeVal("xml-version")
-    val XsdVersion = DependencyTypeVal("xsd-version")
-    val Revalidation = DependencyTypeVal("revalidation")
-    val Put = DependencyTypeVal("put")
-  }
+    def fromXqtsName(xqtsName: String): DependencyType =
+      values.find(_.xqtsName == xqtsName).getOrElse(
+        throw new IllegalArgumentException(s"No dependency type with XQTS name: $xqtsName")
+      )
 
   /**
    * Enumeration of XQTS dependency spec values.
    */
-  object Spec extends Enumeration {
-    type Spec = Value
-    val XP10, XP20, XP30, XP31, XP40, XQ10, XQ30, XQ31, XQ40, XT30 = Value
+  enum Spec:
+    case XP10, XP20, XP30, XP31, XP40, XQ10, XQ30, XQ31, XQ40, XT30
 
+  object Spec:
     /**
      * Returns all specs which implement at
      * least {@code spec}.
@@ -228,124 +215,89 @@ object XQTSParserActor {
      * @param spec the least spec.
      * @return all specs that implement at least {@code spec}.
      */
-    def atLeast(spec: Spec): Set[Spec] = {
-      spec match {
-        case XP10 =>
-          Set(XP10, XP20, XP30, XP31, XP40)
-        case XP20 =>
-          Set(XP20, XP30, XP31, XP40)
-        case XP30 =>
-          Set(XP30, XP31, XP40)
-        case XP31 =>
-          Set(XP31, XP40)
-        case XP40 =>
-          Set(XP40)
+    def atLeast(spec: Spec): Set[Spec] =
+      spec match
+        case Spec.XP10 =>
+          Set(Spec.XP10, Spec.XP20, Spec.XP30, Spec.XP31, Spec.XP40)
+        case Spec.XP20 =>
+          Set(Spec.XP20, Spec.XP30, Spec.XP31, Spec.XP40)
+        case Spec.XP30 =>
+          Set(Spec.XP30, Spec.XP31, Spec.XP40)
+        case Spec.XP31 =>
+          Set(Spec.XP31, Spec.XP40)
+        case Spec.XP40 =>
+          Set(Spec.XP40)
 
-        case XQ10 =>
-          Set(XQ10, XQ30, XQ31, XQ40)
-        case XQ30 =>
-          Set(XQ30, XQ31, XQ40)
-        case XQ31 =>
-          Set(XQ31, XQ40)
-        case XQ40 =>
-          Set(XQ40)
+        case Spec.XQ10 =>
+          Set(Spec.XQ10, Spec.XQ30, Spec.XQ31, Spec.XQ40)
+        case Spec.XQ30 =>
+          Set(Spec.XQ30, Spec.XQ31, Spec.XQ40)
+        case Spec.XQ31 =>
+          Set(Spec.XQ31, Spec.XQ40)
+        case Spec.XQ40 =>
+          Set(Spec.XQ40)
 
-        case XT30 =>
-          Set(XT30)
-      }
-    }
-  }
+        case Spec.XT30 =>
+          Set(Spec.XT30)
 
   /**
    * Enumeration of XQTS dependency feature values.
    */
-  object Feature extends Enumeration {
+  enum Feature(val xqtsName: String):
+    case CollectionStability extends Feature("collection-stability")
+    case DirectoryAsCollectionUri extends Feature("directory-as-collection-uri")
+    case HigherOrderFunctions extends Feature("higherOrderFunctions")
+    case InfosetDTD extends Feature("infoset-dtd")
+    case ModuleImport extends Feature("moduleImport")
+    case NamespaceAxis extends Feature("namespace-axis")
+    case SchemaLocationHint extends Feature("schema-location-hint")
+    case SchemaAware extends Feature("schemaAware")
+    case SchemaImport extends Feature("schemaImport")
+    case SchemaValidation extends Feature("schemaValidation")
+    case Serialization extends Feature("serialization")
+    case StaticTyping extends Feature("staticTyping")
+    case TypedData extends Feature("typedData")
+    case XPath_1_0_Compatibility extends Feature("xpath-1.0-compatibility")
+    case TransformXSLT extends Feature("fn-transform-XSLT")
+    case TransformXSLT_30 extends Feature("fn-transform-XSLT30")
+    case XQUpdate extends Feature("XQUpdate")
 
-    import scala.language.implicitConversions
-
-    protected case class FeatureVal(xqtsName: String) extends super.Val
-
-    implicit def valueToFeatureVal(x: Value): FeatureVal = x.asInstanceOf[FeatureVal]
-
-    type Feature = FeatureVal
-
+  object Feature:
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): Feature = {
-      this.values.find(_.xqtsName == xqtsName) match {
-        case Some(feature) => feature
-        case None => throw new IllegalArgumentException(s"No feature with XQTS name: $xqtsName")
-      }
-    }
-
-    val CollectionStability = FeatureVal("collection-stability")
-    val DirectoryAsCollectionUri = FeatureVal("directory-as-collection-uri")
-    val HigherOrderFunctions = FeatureVal("higherOrderFunctions")
-    val InfosetDTD = FeatureVal("infoset-dtd")
-    val ModuleImport = FeatureVal("moduleImport")
-    val NamespaceAxis = FeatureVal("namespace-axis")
-    val SchemaLocationHint = FeatureVal("schema-location-hint")
-    val SchemaAware = FeatureVal("schemaAware")
-    val SchemaImport = FeatureVal("schemaImport")
-    val SchemaValidation = FeatureVal("schemaValidation")
-    val Serialization = FeatureVal("serialization")
-    val StaticTyping = FeatureVal("staticTyping")
-    val TypedData = FeatureVal("typedData")
-    val XPath_1_0_Compatibility = FeatureVal("xpath-1.0-compatibility")
-    val TransformXSLT = FeatureVal("fn-transform-XSLT")
-    val TransformXSLT_30 = FeatureVal("fn-transform-XSLT30")
-    val XQUpdate = FeatureVal("XQUpdate")
-  }
+    def fromXqtsName(xqtsName: String): Feature =
+      values.find(_.xqtsName == xqtsName).getOrElse(
+        throw new IllegalArgumentException(s"No feature with XQTS name: $xqtsName")
+      )
 
   /**
    * Enumeration of XQTS dependency xsd-version values.
    */
-  object XsdVersion extends Enumeration {
+  enum XsdVersion(val xqtsName: String):
+    case XSD10 extends XsdVersion("1.0")
+    case XSD11 extends XsdVersion("1.1")
 
-    import scala.language.implicitConversions
-
-    protected case class XsdVersionVal(xqtsName: String) extends super.Val
-
-    implicit def valueToXsdVersionVal(x: Value): XsdVersionVal = x.asInstanceOf[XsdVersionVal]
-
-    type XsdVersion = XsdVersionVal
-
+  object XsdVersion:
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): XsdVersion = {
-      this.values.find(_.xqtsName == xqtsName) match {
-        case Some(feature) => feature
-        case None => throw new IllegalArgumentException(s"No XSD Version with XQTS name: $xqtsName")
-      }
-    }
-
-    val XSD10 = XsdVersionVal("1.0")
-    val XSD11 = XsdVersionVal("1.1")
-  }
+    def fromXqtsName(xqtsName: String): XsdVersion =
+      values.find(_.xqtsName == xqtsName).getOrElse(
+        throw new IllegalArgumentException(s"No XSD Version with XQTS name: $xqtsName")
+      )
 
   /**
    * Enumeration of XQTS dependency xml-version values.
    */
-  object XmlVersion extends Enumeration {
+  enum XmlVersion(val xqtsName: String):
+    case XML10_4thOrEarlier extends XmlVersion("1.0:4-")
+    case XML10_5thOrLater extends XmlVersion("1.0:5+")
+    case XML10 extends XmlVersion("1.0")
+    case XML11 extends XmlVersion("1.1")
 
-    import scala.language.implicitConversions
-
-    protected case class XmlVersionVal(xqtsName: String) extends super.Val
-
-    implicit def valueToXmlVersionVal(x: Value): XmlVersionVal = x.asInstanceOf[XmlVersionVal]
-
-    type XmlVersion = XmlVersionVal
-
+  object XmlVersion:
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): XmlVersion = {
-      this.values.find(_.xqtsName == xqtsName) match {
-        case Some(feature) => feature
-        case None => throw new IllegalArgumentException(s"No XML Version with XQTS name: $xqtsName")
-      }
-    }
-
-    val XML10_4thOrEarlier = XmlVersionVal("1.0:4-")
-    val XML10_5thOrLater = XmlVersionVal("1.0:5+")
-    val XML10 = XmlVersionVal("1.0")
-    val XML11 = XmlVersionVal("1.1")
+    def fromXqtsName(xqtsName: String): XmlVersion =
+      values.find(_.xqtsName == xqtsName).getOrElse(
+        throw new IllegalArgumentException(s"No XML Version with XQTS name: $xqtsName")
+      )
 
     /**
      * Given a base version,
@@ -354,25 +306,19 @@ object XQTSParserActor {
      * @param base the base versions
      * @return the compatible versions
      */
-    def compatible(base: XmlVersion): Set[XmlVersion] = {
-      base match {
-        case XML10_4thOrEarlier =>
-          Set(XML10_4thOrEarlier)
+    def compatible(base: XmlVersion): Set[XmlVersion] =
+      base match
+        case XmlVersion.XML10_4thOrEarlier =>
+          Set(XmlVersion.XML10_4thOrEarlier)
 
-        case XML10_5thOrLater =>
-          Set(XML10_5thOrLater, XML10, XML11)
+        case XmlVersion.XML10_5thOrLater =>
+          Set(XmlVersion.XML10_5thOrLater, XmlVersion.XML10, XmlVersion.XML11)
 
-        case XML10 =>
-          Set(XML10_5thOrLater, XML10, XML11)
+        case XmlVersion.XML10 =>
+          Set(XmlVersion.XML10_5thOrLater, XmlVersion.XML10, XmlVersion.XML11)
 
-        case XML11 =>
-          Set(XML11)
-
-        case unknownVersion =>
-          throw new IllegalStateException(s"Unsupported XML version: $unknownVersion")
-      }
-    }
-  }
+        case XmlVersion.XML11 =>
+          Set(XmlVersion.XML11)
 
   type Missing = Seq[String]
 
@@ -500,9 +446,9 @@ object XQTSParserActor {
     def hasEnabledSpec(requiredSpec: String): Missed = {
       def lookupSpecs(specStr: String): Set[Spec] = {
         if (specStr.endsWith("+")) {
-          Spec.atLeast(Spec.withName(specStr.substring(0, specStr.length - 1)))
+          Spec.atLeast(Spec.valueOf(specStr.substring(0, specStr.length - 1)))
         } else {
-          Set(Spec.withName(specStr))
+          Set(Spec.valueOf(specStr))
         }
       }
 

@@ -1822,7 +1822,7 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
       Either.catchOnly[IOException](new String(Files.readAllBytes(path), charset))
     }
 
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
     fileIO.unsafeRunSync()
   }
 

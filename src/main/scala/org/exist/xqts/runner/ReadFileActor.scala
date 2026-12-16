@@ -47,7 +47,7 @@ class ReadFileActor extends Actor {
       Either.catchOnly[IOException](Files.readAllBytes(path))
     }
 
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
     fileIO.unsafeRunSync()
   }
 }

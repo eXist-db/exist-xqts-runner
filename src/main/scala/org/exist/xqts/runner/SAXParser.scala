@@ -59,7 +59,7 @@ object SAXParser {
     })
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
 
     parseIO
       .attempt

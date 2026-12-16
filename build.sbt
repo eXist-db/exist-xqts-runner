@@ -5,7 +5,7 @@ name := "exist-xqts-runner"
 
 organization := "org.exist-db"
 
-scalaVersion := "2.13.17"
+scalaVersion := "3.3.9"
 
 semanticdbEnabled := true
 
@@ -107,7 +107,14 @@ resolvers ++= Seq(
 
 javacOptions ++= Seq("-source", "21", "-target", "21")
 
-scalacOptions ++= Seq("-target:jvm-21", "-encoding", "utf-8", "-deprecation", "-feature", "-Ywarn-unused", "-Xlint")
+scalacOptions ++= Seq(
+  "-java-output-version", "21",
+  "-encoding", "utf-8",
+  "-deprecation",
+  "-feature",
+  "-Wunused:imports,privates,locals",
+  "-source:3.3"
+)
 
 // Fancy up the Assembly JAR
 Compile / packageBin / packageOptions +=  {

@@ -1,9 +1,9 @@
 # W3C XQTS driver for eXist-db
 
 [![CI](https://github.com/eXist-db/exist-xqts-runner/workflows/CI/badge.svg)](https://github.com/eXist-db/exist-xqts-runner/actions?query=workflow%3ACI)
-[![Scala 2.13](https://img.shields.io/badge/scala-2.13-red.svg)](http://scala-lang.org)
+[![Scala 3.3](https://img.shields.io/badge/scala-3.3-red.svg)](http://scala-lang.org)
 [![License](https://img.shields.io/badge/license-LGPL%203.0-blue.svg)](https://www.gnu.org/licenses/lgpl-3.0.html)
-[![Maven Central](https://maven-badges.herokuapp.com/maven-central/org.exist-db/exist-xqts-runner_2.13/badge.svg)](https://search.maven.org/search?q=g:org.exist-db)
+[![Maven Central](https://maven-badges.herokuapp.com/maven-central/org.exist-db/exist-xqts-runner_3/badge.svg)](https://search.maven.org/search?q=g:org.exist-db)
 
 This application executes a W3C XQTS against an embedded eXist-db server.
 
@@ -57,23 +57,23 @@ Create a standalone application (also known as an Uber Jar, Assembly, etc.) with
 sbt assembly
 ```
 
-You should now have it available at `target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`.
+You should now have it available at `target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`.
 The version in the file name is the one declared in [version.sbt](version.sbt), so adjust the paths below if it differs.
 
-**NOTE** If you require a standard Jar file for some purpose you can run `sbt package`, which will generate `target/scala-2.13/exist-xqts-runner_2.13-2.0.0-SNAPSHOT.jar`.
+**NOTE** If you require a standard Jar file for some purpose you can run `sbt package`, which will generate `target/scala-3.3.9/exist-xqts-runner_3-2.0.0-SNAPSHOT.jar`.
 
 ### Running the Packaged Application
 
 Given the standalone application, you can execute it by running either (on Linux/Mac):
 
-- `target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`
+- `target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`
   as the executable header is compiled into the Jar file.
 - `java -jar exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar` also works
 
 **NOTE:** It is recommended to run against the latest version of the testsuite with 
 
 ```bash
-target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar -x HEAD --exist-config /path/to/exist/etc/conf.xml
+target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar -x HEAD --exist-config /path/to/exist/etc/conf.xml
 ```
 
 ### eXist-db Configuration
@@ -95,7 +95,7 @@ Once the pre-requisites are met, to build from source execute the following comm
 sbt compile
 ```
 
-The compiled application is now available in the sub-directory `target/scala-2.13`.
+The compiled application is now available in the sub-directory `target/scala-3.3.9`.
 
 ### Running from Compiled Source
 

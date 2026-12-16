@@ -30,10 +30,10 @@ import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
 import javax.xml.stream.XMLStreamConstants.{CHARACTERS, END_DOCUMENT, END_ELEMENT, START_ELEMENT}
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
+import org.exist.xqts.runner.XQTSParserActor.Feature
+import org.exist.xqts.runner.XQTSParserActor.Spec
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion
+import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 import org.exist.xqts.runner.{Logger, XQTSParseException, XQTSParserActor, XQTSVersion}
 import org.exist.xqts.runner.XQTSParserActor._
 import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor._
@@ -182,7 +182,7 @@ class XQTS3CatalogParserActor(xmlParserBufferSize: Int, testSetParserRouter: Act
           val file = asyncReader.getAttributeValue(ATTR_FILE)
           val validation = Option(asyncReader.getAttributeValue(ATTR_VALIDATION)).filter(_.nonEmpty)
           val uri = Option(asyncReader.getAttributeValue(ATTR_URI)).filter(_.nonEmpty)
-          currentSource = Some(Source(role, xqtsPath.resolve(file), uri, validation.map(Validation.withName)))
+          currentSource = Some(Source(role, xqtsPath.resolve(file), uri, validation.map(Validation.valueOf)))
 
         case END_ELEMENT if (asyncReader.getLocalName == ELEM_SOURCE && currentEnv.nonEmpty) =>
           currentEnv = currentSource.map(source => currentEnv.map(env => env.copy(sources = source +: env.sources)))
@@ -277,7 +277,7 @@ class XQTS3CatalogParserActor(xmlParserBufferSize: Int, testSetParserRouter: Act
       )
     )
 
-    implicit val runtime = IORuntime.global
+    given IORuntime = IORuntime.global
 
     // TODO(AR) handleErrorWith for XQTSParseException and others?
     parseIO.unsafeRunSync()

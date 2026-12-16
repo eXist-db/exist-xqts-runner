@@ -1,0 +1,25 @@
+src/main/scala/org/exist/xqts/runner/TestCaseRunnerActor.scala
+  s_07b969686afed3::t_279e8795673818 424
+  s_07b969686afed3::t_57cace47216a6f 425
+  s_07b969686afed3::t_8c08ea177e6c85 403-405,407-411,782-791,797,800-818,880-881,895,909-910,915,924
+src/main/scala/org/exist/xqts/runner/ExistServer.scala
+  s_07b969686afed3::t_20a2edecc77225 47,49-51,250,253-302,397,399,404-405,623,625,630-631,637-638,640-643,656,658-660,665-668,712
+src/test/scala/org/exist/xqts/runner/EnvironmentSetupSpec.scala
+  s_07b969686afed3::t_5595c4026fdc95 1-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "593231007cd34e342c039eaab1f57c31a956dbae",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "default"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

@@ -346,9 +346,11 @@ private class XQTSRunner {
 
             // 4) register the shutdown process
             //TODO(AR) should likely switch to Coordinated Shutdown, see: https://doc.akka.io/docs/akka/2.5/actors.html#coordinated-shutdown
+            // System.exit (not sys.exit): Scala 3 SAM conversion to Runnable
+            // requires a Unit/void body; sys.exit's Nothing return breaks LambdaMetafactory.
             system.registerOnTermination(() => {
               server.stopServer()
-              sys.exit(EXIT_CODE_OK)
+              System.exit(EXIT_CODE_OK)
             })
 
             // 5) start the XQTSRunner actor

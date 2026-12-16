@@ -21,12 +21,18 @@ import java.io._
 import java.nio.charset.Charset
 import java.nio.file.{Files, Path, Paths}
 import java.util.Properties
+import java.util.regex.Pattern
 import org.exist.source.{Source, StringSource}
 import org.exist.storage.{DBBroker, XQueryPool}
+import org.exist.storage.serializers.EXistOutputKeys
 import org.exist.util.serializer.XQuerySerializer
 import org.exist.xquery.{CompiledXQuery, Function, XPathException, XQuery, XQueryContext}
+import org.exist.xquery.functions.fn.FunSerialize
 import org.exist.xquery.value.AnyURIValue
+import org.xml.sax.SAXException
 
+import scala.annotation.tailrec
+import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
 import ExistServer.{CompilationTime, _}
 import cats.effect.unsafe.IORuntime
@@ -79,6 +85,40 @@ object ExistServer {
   }
 
   case class QueryError(errorCode: String, message: String)
+
+  private val SERIALIZATION_ERROR_CODE_PATTERN: Pattern =
+    Pattern.compile("(?:err:)?(SE(?:NR|RE|PM)\\d{4})")
+
+  /**
+   * Extracts a [[QueryError]] from a [[SAXException]] raised during serialization.
+   * Walks the exception chain for an [[XPathException]] or a W3C serialization error
+   * code (SENR*, SERE*, SEPM*), falling back to SENR0001 to match eXist's `fn:serialize`.
+   */
+  private[runner] def serializationErrorFromSax(e: SAXException): QueryError = {
+    @tailrec
+    def findCause(maybeThrowable: Option[Throwable]): Option[QueryError] = {
+      maybeThrowable match {
+        case None =>
+          None
+        case Some(xp: XPathException) =>
+          Some(QueryError(xp))
+        case Some(other: Throwable) =>
+          val msg = Option(other.getMessage).getOrElse("")
+          val matcher = SERIALIZATION_ERROR_CODE_PATTERN.matcher(msg)
+          if (matcher.find()) {
+            Some(QueryError(matcher.group(1), msg))
+          } else {
+            val next = other match {
+              case sax: SAXException => Option(sax.getException).orElse(Option(sax.getCause))
+              case _ => Option(other.getCause)
+            }
+            findCause(next.filterNot(_ eq other))
+          }
+      }
+    }
+
+    findCause(Option(e)).getOrElse(QueryError("SENR0001", Option(e.getMessage).getOrElse(e.toString)))
+  }
 
   /**
    * The system property naming the home directory of an eXist-db installation.
@@ -696,7 +736,46 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
     sequenceToStringImpl(sequence, outputProperties, sanitize = false)
   }
 
-  private def sequenceToStringImpl(sequence: Sequence, outputProperties: Properties, sanitize: Boolean): String = {
+  /**
+   * Serializes a Sequence to a raw String using the given output properties,
+   * capturing serialization errors (XPathException / SAXException) as [[QueryError]]
+   * rather than throwing.
+   *
+   * @param sequence         the sequence to serialize.
+   * @param outputProperties the serialization properties (copied before use so caller's properties are not mutated).
+   * @param normalize        if true, applies XDM sequence normalization via [[FunSerialize.normalize]]
+   *                         when the output method requires it (XML/HTML/XHTML/text), matching `fn:serialize`
+   *                         error checking (e.g. SENR0001 on standalone attribute/namespace nodes).
+   * @return Left(serverException) on unexpected errors, Right(Left(queryError)) on serialization errors,
+   *         or Right(Right(serialized)) on success.
+   */
+  def serializeSequence(
+    sequence: Sequence,
+    outputProperties: Properties,
+    normalize: Boolean = false
+  ): Either[ExistServerException, Either[QueryError, String]] = {
+    try {
+      Right(Right(sequenceToStringImpl(sequence, outputProperties, sanitize = false, normalize = normalize)))
+    } catch {
+      case e: XPathException =>
+        Right(Left(QueryError(e)))
+      case e: SAXException =>
+        Right(Left(ExistServer.serializationErrorFromSax(e)))
+      case e: StackOverflowError =>
+        Left(ExistServerException(e))
+      case NonFatal(e) =>
+        e.getCause match {
+          case xp: XPathException =>
+            Right(Left(QueryError(xp)))
+          case sax: SAXException =>
+            Right(Left(ExistServer.serializationErrorFromSax(sax)))
+          case _ =>
+            Left(ExistServerException(e))
+        }
+    }
+  }
+
+  private def sequenceToStringImpl(sequence: Sequence, outputProperties: Properties, sanitize: Boolean, normalize: Boolean = false): String = {
 
     val res: IO[String] = SingleThreadedExecutorPool.newResource().use { singleThreadedExecutor =>
       val writerRes =
@@ -712,8 +791,18 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
       writerRes.evalOn(singleThreadedExecutor.executionContext).use {
         case (broker, writer) =>
           IO.delay {
-            val serializer = new XQuerySerializer(broker, outputProperties, writer)
-            serializer.serialize(sequence)
+            val propsCopy = new Properties()
+            propsCopy.putAll(outputProperties)
+            val serializer = new XQuerySerializer(broker, propsCopy, writer)
+            val toSerialize =
+              if (normalize && serializer.normalize()) {
+                val itemSeparator = propsCopy.getProperty(EXistOutputKeys.ITEM_SEPARATOR, " ")
+                val ctx = new XQueryContext(broker.getBrokerPool)
+                FunSerialize.normalize(null, ctx, sequence, itemSeparator)
+              } else {
+                sequence
+              }
+            serializer.serialize(toSerialize)
             val result = writer.getBuffer.toString
             if (sanitize) result.replace("\r", "").replace("\n", ", ") else result
           }.evalOn(singleThreadedExecutor.executionContext)

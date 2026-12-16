@@ -18,9 +18,6 @@
 package org.exist.xqts.runner.qt3
 
 import com.fasterxml.aalto.stax.InputFactoryImpl
-import com.fasterxml.aalto.{AsyncInputFeeder, AsyncXMLStreamReader}
-
-import javax.xml.XMLConstants
 
 /**
  * @author Adam Retter <adam@evolvedbinay.com>
@@ -109,16 +106,3 @@ val ATTR_DEFAULT = "default"
 val ATTR_PATH = "path"
 
 private[qt3] val PARSER_FACTORY = new InputFactoryImpl
-
-/**
- * Adds some convenience methods to [[AsyncXMLStreamReader]].
- */
-extension [F <: AsyncInputFeeder](asyncXmlStreamReader: AsyncXMLStreamReader[F])
-  def getAttributeValue(localName: String): String =
-    asyncXmlStreamReader.getAttributeValue(XMLConstants.NULL_NS_URI, localName)
-
-  def getAttributeValueOpt(localName: String): Option[String] =
-    Option(asyncXmlStreamReader.getAttributeValue(XMLConstants.NULL_NS_URI, localName))
-
-  def getAttributeValueOptNE(localName: String): Option[String] =
-    getAttributeValueOpt(localName).filter(_.nonEmpty)

@@ -24,11 +24,6 @@ import org.apache.pekko.actor.Actor
 
 import javax.xml.namespace.QName
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.XQTSParserActor.DependencyType
-import org.exist.xqts.runner.XQTSParserActor.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 
 import scala.annotation.unused
 
@@ -51,8 +46,9 @@ object XQTSParserActor {
 
   case class ParseComplete(xqtsVersion: XQTSVersion, xqtsPath: Path, matchedTestSets: Int)
 
-  enum Validation:
+  enum Validation {
     case strict, lax, skip
+  }
 
   object Role {
     def parse(role: String): Role = {
@@ -176,7 +172,7 @@ object XQTSParserActor {
   /**
    * Enumeration of XQTS dependency types.
    */
-  enum DependencyType(val xqtsName: String):
+  enum DependencyType(val xqtsName: String) {
     case Calendar extends DependencyType("calendar")
     case CollectionStability extends DependencyType("collection-stability")
     case DefaultLanguage extends DependencyType("default-language")
@@ -193,21 +189,25 @@ object XQTSParserActor {
     case XsdVersion extends DependencyType("xsd-version")
     case Revalidation extends DependencyType("revalidation")
     case Put extends DependencyType("put")
+  }
 
-  object DependencyType:
+  object DependencyType {
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): DependencyType =
+    def fromXqtsName(xqtsName: String): DependencyType = {
       values.find(_.xqtsName == xqtsName).getOrElse(
         throw new IllegalArgumentException(s"No dependency type with XQTS name: $xqtsName")
       )
+    }
+  }
 
   /**
    * Enumeration of XQTS dependency spec values.
    */
-  enum Spec:
+  enum Spec {
     case XP10, XP20, XP30, XP31, XP40, XQ10, XQ30, XQ31, XQ40, XT30
+  }
 
-  object Spec:
+  object Spec {
     /**
      * Returns all specs which implement at
      * least {@code spec}.
@@ -215,8 +215,8 @@ object XQTSParserActor {
      * @param spec the least spec.
      * @return all specs that implement at least {@code spec}.
      */
-    def atLeast(spec: Spec): Set[Spec] =
-      spec match
+    def atLeast(spec: Spec): Set[Spec] = {
+      spec match {
         case Spec.XP10 =>
           Set(Spec.XP10, Spec.XP20, Spec.XP30, Spec.XP31, Spec.XP40)
         case Spec.XP20 =>
@@ -239,11 +239,14 @@ object XQTSParserActor {
 
         case Spec.XT30 =>
           Set(Spec.XT30)
+      }
+    }
+  }
 
   /**
    * Enumeration of XQTS dependency feature values.
    */
-  enum Feature(val xqtsName: String):
+  enum Feature(val xqtsName: String) {
     case CollectionStability extends Feature("collection-stability")
     case DirectoryAsCollectionUri extends Feature("directory-as-collection-uri")
     case HigherOrderFunctions extends Feature("higherOrderFunctions")
@@ -261,43 +264,51 @@ object XQTSParserActor {
     case TransformXSLT extends Feature("fn-transform-XSLT")
     case TransformXSLT_30 extends Feature("fn-transform-XSLT30")
     case XQUpdate extends Feature("XQUpdate")
+  }
 
-  object Feature:
+  object Feature {
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): Feature =
+    def fromXqtsName(xqtsName: String): Feature = {
       values.find(_.xqtsName == xqtsName).getOrElse(
         throw new IllegalArgumentException(s"No feature with XQTS name: $xqtsName")
       )
+    }
+  }
 
   /**
    * Enumeration of XQTS dependency xsd-version values.
    */
-  enum XsdVersion(val xqtsName: String):
+  enum XsdVersion(val xqtsName: String) {
     case XSD10 extends XsdVersion("1.0")
     case XSD11 extends XsdVersion("1.1")
+  }
 
-  object XsdVersion:
+  object XsdVersion {
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): XsdVersion =
+    def fromXqtsName(xqtsName: String): XsdVersion = {
       values.find(_.xqtsName == xqtsName).getOrElse(
         throw new IllegalArgumentException(s"No XSD Version with XQTS name: $xqtsName")
       )
+    }
+  }
 
   /**
    * Enumeration of XQTS dependency xml-version values.
    */
-  enum XmlVersion(val xqtsName: String):
+  enum XmlVersion(val xqtsName: String) {
     case XML10_4thOrEarlier extends XmlVersion("1.0:4-")
     case XML10_5thOrLater extends XmlVersion("1.0:5+")
     case XML10 extends XmlVersion("1.0")
     case XML11 extends XmlVersion("1.1")
+  }
 
-  object XmlVersion:
+  object XmlVersion {
     @throws[IllegalArgumentException]
-    def fromXqtsName(xqtsName: String): XmlVersion =
+    def fromXqtsName(xqtsName: String): XmlVersion = {
       values.find(_.xqtsName == xqtsName).getOrElse(
         throw new IllegalArgumentException(s"No XML Version with XQTS name: $xqtsName")
       )
+    }
 
     /**
      * Given a base version,
@@ -306,8 +317,8 @@ object XQTSParserActor {
      * @param base the base versions
      * @return the compatible versions
      */
-    def compatible(base: XmlVersion): Set[XmlVersion] =
-      base match
+    def compatible(base: XmlVersion): Set[XmlVersion] = {
+      base match {
         case XmlVersion.XML10_4thOrEarlier =>
           Set(XmlVersion.XML10_4thOrEarlier)
 
@@ -319,6 +330,9 @@ object XQTSParserActor {
 
         case XmlVersion.XML11 =>
           Set(XmlVersion.XML11)
+      }
+    }
+  }
 
   type Missing = Seq[String]
 

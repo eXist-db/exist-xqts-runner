@@ -17,9 +17,9 @@
 
 package org.exist.xqts.runner
 
+import cats.effect.unsafe.implicits.global
 import cats.effect.{IO, Resource}
-import cats.syntax.either._
-import cats.effect.unsafe.IORuntime
+import cats.syntax.either.*
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream
 import org.exist.Namespaces
 import org.exist.dom.memtree.{DocumentImpl, SAXAdapter}
@@ -41,7 +41,7 @@ object SAXParser {
    */
   def parseXml(xml: Array[Byte]): Either[ExistServerException, DocumentImpl] = {
     val xmlRes = Resource.make(IO {
-      new UnsynchronizedByteArrayInputStream(xml)
+      UnsynchronizedByteArrayInputStream.builder().setByteArray(xml).get()
     })(is => IO {
       is.close()
     })
@@ -59,8 +59,6 @@ object SAXParser {
     })
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    given IORuntime = IORuntime.global
-
     parseIO
       .attempt
       .map(_.leftMap(ExistServerException(_)))

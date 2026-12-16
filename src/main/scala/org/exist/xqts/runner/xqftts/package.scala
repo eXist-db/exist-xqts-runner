@@ -18,9 +18,6 @@
 package org.exist.xqts.runner.xqftts
 
 import com.fasterxml.aalto.stax.InputFactoryImpl
-import com.fasterxml.aalto.{AsyncInputFeeder, AsyncXMLStreamReader}
-
-import javax.xml.XMLConstants
 
 // Catalog file constants
 val CATALOG_FILE = "XQFTTSCatalog.xml"
@@ -78,13 +75,3 @@ val SCENARIO_PARSE_ERROR = "parse-error"
 val SCENARIO_RUNTIME_ERROR = "runtime-error"
 
 private[xqftts] val PARSER_FACTORY = new InputFactoryImpl
-
-extension [F <: AsyncInputFeeder](asyncXmlStreamReader: AsyncXMLStreamReader[F])
-  def getAttributeValue(localName: String): String =
-    asyncXmlStreamReader.getAttributeValue(XMLConstants.NULL_NS_URI, localName)
-
-  def getAttributeValueOpt(localName: String): Option[String] =
-    Option(asyncXmlStreamReader.getAttributeValue(XMLConstants.NULL_NS_URI, localName))
-
-  def getAttributeValueOptNE(localName: String): Option[String] =
-    getAttributeValueOpt(localName).filter(_.nonEmpty)

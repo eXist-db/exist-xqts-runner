@@ -241,4 +241,44 @@ class AssertionAndParserBugfixSpec extends AnyWordSpec with Matchers {
       exactlyOne.matchesCardinality(2) shouldBe false
     }
   }
+
+  "AssertTypeParser" should {
+
+    "parse explicit function types with parameters, return type, and cardinality" in {
+      val parsed = AssertTypeParser.parse("function(xs:integer, xs:string?) as xs:boolean+").get
+      parsed shouldBe AssertTypeParser.ExplicitFunctionTypeNode(
+        typeParameters = Some(AssertTypeParser.ParametersNode(Seq(
+          AssertTypeParser.ExplicitNonFunctionTypeNode(AssertTypeParser.TypeNameNode(Some("xs"), "integer"), None, None),
+          AssertTypeParser.ExplicitNonFunctionTypeNode(
+            AssertTypeParser.TypeNameNode(Some("xs"), "string"),
+            None,
+            Some(AssertTypeParser.CardinalityNode(AssertTypeParser.TypeCardinality.`?`))
+          )
+        ))),
+        returnType = Some(AssertTypeParser.ExplicitNonFunctionTypeNode(
+          AssertTypeParser.TypeNameNode(Some("xs"), "boolean"),
+          None,
+          Some(AssertTypeParser.CardinalityNode(AssertTypeParser.TypeCardinality.`+`))
+        )),
+        cardinality = None
+      )
+    }
+
+    "parse wildcard function and map types with all cardinalities" in {
+      AssertTypeParser.parse("xs:function(*)*").get shouldBe AssertTypeParser.ExplicitFunctionTypeNode(
+        typeParameters = Some(AssertTypeParser.ParametersNode(Seq(AssertTypeParser.WildcardTypeNode))),
+        returnType = None,
+        cardinality = Some(AssertTypeParser.CardinalityNode(AssertTypeParser.TypeCardinality.`*`))
+      )
+
+      AssertTypeParser.parse("map(xs:string, xs:integer)?").get shouldBe AssertTypeParser.ExplicitNonFunctionTypeNode(
+        name = AssertTypeParser.TypeNameNode(None, "map"),
+        typeParameters = Some(AssertTypeParser.ParametersNode(Seq(
+          AssertTypeParser.ExplicitNonFunctionTypeNode(AssertTypeParser.TypeNameNode(Some("xs"), "string"), None, None),
+          AssertTypeParser.ExplicitNonFunctionTypeNode(AssertTypeParser.TypeNameNode(Some("xs"), "integer"), None, None)
+        ))),
+        cardinality = Some(AssertTypeParser.CardinalityNode(AssertTypeParser.TypeCardinality.`?`))
+      )
+    }
+  }
 }

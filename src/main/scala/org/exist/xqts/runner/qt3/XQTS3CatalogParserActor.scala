@@ -24,19 +24,15 @@ import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
 import org.apache.pekko.actor.ActorRef
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
 import javax.xml.stream.XMLStreamConstants.{CHARACTERS, END_DOCUMENT, END_ELEMENT, START_ELEMENT}
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.XQTSParserActor.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion
-import org.exist.xqts.runner.{Logger, XQTSParseException, XQTSParserActor, XQTSVersion}
-import org.exist.xqts.runner.XQTSParserActor._
-import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor._
+import org.exist.xqts.runner.{Logger, XQTSParseException, XQTSParserActor, XQTSVersion, getAttributeValue}
+import org.exist.xqts.runner.XQTSParserActor.*
+import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor.*
 import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor.ParseTestSet
 
 import scala.annotation.tailrec
@@ -276,8 +272,6 @@ class XQTS3CatalogParserActor(xmlParserBufferSize: Int, testSetParserRouter: Act
         )
       )
     )
-
-    given IORuntime = IORuntime.global
 
     // TODO(AR) handleErrorWith for XQTSParseException and others?
     parseIO.unsafeRunSync()

@@ -23,22 +23,18 @@ import java.nio.channels.SeekableByteChannel
 import java.nio.file.{Files, Path}
 import org.apache.pekko.actor.{Actor, ActorRef}
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
 import javax.xml.namespace.{NamespaceContext, QName}
 import javax.xml.stream.XMLStreamConstants.{CDATA, CHARACTERS, END_DOCUMENT, END_ELEMENT, START_ELEMENT}
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.{Logger, Stack, XQTSParseException}
+import org.exist.xqts.runner.{Logger, Stack, XQTSParseException, getAttributeValue, getAttributeValueOpt, getAttributeValueOptNE}
 import org.exist.xqts.runner.TestCaseRunnerActor.{AssumptionFailedResult, RunTestCase}
-import org.exist.xqts.runner.XQTSParserActor.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion
-import org.exist.xqts.runner.XQTSParserActor.{missingDependencies, _}
+import org.exist.xqts.runner.XQTSParserActor.*
 import org.exist.xqts.runner.XQTSRunnerActor.{ParsedTestSet, ParsingTestSet, RanTestCase, RunningTestCase}
-import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor._
+import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor.*
 
 import java.util.regex.Pattern
 import scala.annotation.tailrec
@@ -731,8 +727,6 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
         )
       )
     )
-
-    given IORuntime = IORuntime.global
 
     // TODO(AR) handleErrorWith for XQTSParseException and others?
     parseIO.unsafeRunSync()

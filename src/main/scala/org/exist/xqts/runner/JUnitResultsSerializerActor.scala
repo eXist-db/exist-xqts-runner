@@ -17,7 +17,7 @@
 
 package org.exist.xqts.runner
 
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 
 import java.io.Writer
 import java.nio.charset.StandardCharsets
@@ -73,8 +73,6 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
           Some(t)
         })
 
-      given IORuntime = IORuntime.global
-
       serializeIo.unsafeRunSync() match {
         case None =>
           logger.info(s"Serialized results for TestSet: ${testSetResults.testSetRef.name} OK.")
@@ -95,8 +93,6 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
         .flatTap { case (dataDir, htmlDir) => aggregateJUnitReports(dataDir, htmlDir) }
         .map { case (_, htmlDir) => htmlDir }
         .attempt
-
-      given IORuntime = IORuntime.global
 
       aggregateIO.unsafeRunSync() match {
         case Right(htmlDir) =>
@@ -151,7 +147,7 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
     dir.resolve("TEST-" + testSetName + ".xml")
   }
 
-  private def dataFileOutput(dataFile: Path): Resource[IO, _ <: Writer] = {
+  private def dataFileOutput(dataFile: Path): Resource[IO, ? <: Writer] = {
     Resource.make(IO {
       Files.newBufferedWriter(dataFile, StandardCharsets.UTF_8)
     })(writer => IO {

@@ -17,7 +17,7 @@
 
 package org.exist.xqts.runner
 
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 
 import java.io.{IOException, InputStream, OutputStream}
 import java.nio.file.{Files, Path}
@@ -103,8 +103,6 @@ object Unzip {
               }
             }
         }
-
-    given IORuntime = IORuntime.global
 
     unzipIO
       .unsafeRunSync()

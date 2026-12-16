@@ -35,7 +35,7 @@ import scala.annotation.tailrec
 import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
 import ExistServer.{CompilationTime, _}
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import cats.effect.{Clock, IO, Resource}
 import com.evolvedbinary.j8fu.function.{QuadFunctionE, TriFunctionE}
 
@@ -368,7 +368,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
         }
       }
     }
-    given IORuntime = IORuntime.global
     Try(res.unsafeRunSync()).toEither.left.map(t => ExistServerException(t))
   }
 
@@ -737,7 +736,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
       }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    given IORuntime = IORuntime.global
     val queryResult = res.unsafeRunSync()
     queryResult
   }
@@ -872,7 +870,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
     }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    given IORuntime = IORuntime.global
     res.unsafeRunSync()
   }
 }

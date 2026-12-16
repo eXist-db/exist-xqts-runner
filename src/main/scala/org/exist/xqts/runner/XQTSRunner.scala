@@ -18,7 +18,7 @@
 package org.exist.xqts.runner
 
 import java.io.IOException
-import java.net.{URI, URL}
+import java.net.URI
 import java.nio.file.{Files, Path, Paths}
 import java.util.regex.Pattern
 
@@ -27,15 +27,14 @@ import com.typesafe.config.ConfigFactory
 import org.exist.xqts.runner.Checksum.SHA256
 import org.exist.xqts.runner.XQTSRunner.CmdConfig
 import org.exist.xqts.runner.XQTSRunnerActor.RunXQTS
-import XQTSRunner._
+import XQTSRunner.*
 import org.exist.xqts.runner.XQTSParserActor.Feature
-import org.exist.xqts.runner.XQTSParserActor.Feature._
+import org.exist.xqts.runner.XQTSParserActor.Feature.*
 import org.exist.xqts.runner.XQTSParserActor.Spec
-import org.exist.xqts.runner.XQTSParserActor.Spec._
+import org.exist.xqts.runner.XQTSParserActor.Spec.*
 import org.exist.xqts.runner.XQTSParserActor.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion._
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion.*
 import org.exist.xqts.runner.XQTSParserActor.XsdVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion._
 import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor
 
 import scala.util.Try
@@ -386,7 +385,7 @@ private class XQTSRunner {
    * @throws IllegalArgumentException if we don't support the requested XQTS version.
    */
   @throws[IllegalArgumentException]
-  private def getParserActorClass(xqtsVersion: XQTSVersion): Class[_ <: XQTSParserActor] = {
+  private def getParserActorClass(xqtsVersion: XQTSVersion): Class[? <: XQTSParserActor] = {
     xqtsVersion match {
       case XQTS_3_1 | XQTS_HEAD | XQTS_QT4 =>
         classOf[XQTS3CatalogParserActor]
@@ -401,7 +400,7 @@ private class XQTSRunner {
    *
    * @return the serializer for the XQTS.
    */
-  private def getSerializerActorClass(): Class[_ <: XQTSResultsSerializerActor] = {
+  private def getSerializerActorClass(): Class[? <: XQTSResultsSerializerActor] = {
     classOf[JUnitResultsSerializerActor]
   }
 
@@ -458,7 +457,7 @@ private class XQTSRunner {
     def download(xqtsUrl: String, sha256: String, xqtsLocalPath: Path): Either[Throwable, Path] = {
       def getFile(dest: Path): Path = {
         import scala.sys.process.*
-        (new URL(xqtsUrl) #> dest.toFile).!!
+        (URI.create(xqtsUrl).toURL #> dest.toFile).!!
         dest
       }
 

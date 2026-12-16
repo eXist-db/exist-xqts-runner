@@ -21,7 +21,7 @@ import java.io.IOException
 import java.nio.file.{Files, Path}
 import org.apache.pekko.actor.Actor
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import cats.syntax.either._
 import org.exist.xqts.runner.ReadFileActor.{FileContent, FileReadError, ReadFile}
 
@@ -47,7 +47,6 @@ class ReadFileActor extends Actor {
       Either.catchOnly[IOException](Files.readAllBytes(path))
     }
 
-    given IORuntime = IORuntime.global
     fileIO.unsafeRunSync()
   }
 }

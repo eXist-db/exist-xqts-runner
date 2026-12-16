@@ -150,8 +150,9 @@ object AssertTypeParser {
 
   case class CardinalityNode(cardinality: TypeCardinality) extends AstNode
 
-  enum TypeCardinality:
+  enum TypeCardinality {
     case `*`, `+`, `?`
+  }
 
   /**
    * Parses a type description

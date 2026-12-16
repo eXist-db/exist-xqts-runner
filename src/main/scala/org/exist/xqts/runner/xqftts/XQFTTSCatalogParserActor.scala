@@ -23,7 +23,7 @@ import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
 import org.apache.pekko.actor.ActorRef
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
@@ -149,7 +149,7 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
         )
       )
     )
-    parseIO.unsafeRunSync()(IORuntime.global)
+    parseIO.unsafeRunSync()
 
     matchedTestSets
   }

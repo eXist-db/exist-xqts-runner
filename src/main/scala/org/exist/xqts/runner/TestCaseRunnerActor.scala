@@ -32,7 +32,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Properties
 import java.util.regex.Pattern
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import cats.syntax.either._
 import org.exist.dom.memtree.DocumentImpl
 import org.exist.xqts.runner.AssertTypeParser.TypeNode.{ExistTypeDescription, ExplicitExistTypeDescription, WildcardExistTypeDescription}
@@ -1822,7 +1822,6 @@ class TestCaseRunnerActor(existServer: ExistServer, commonResourceCacheActor: Ac
       Either.catchOnly[IOException](new String(Files.readAllBytes(path), charset))
     }
 
-    given IORuntime = IORuntime.global
     fileIO.unsafeRunSync()
   }
 

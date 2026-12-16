@@ -9,8 +9,6 @@ scalaVersion := "3.3.9"
 
 semanticdbEnabled := true
 
-semanticdbVersion := scalafixSemanticdb.revision
-
 description := "An XQTS driver for eXist-db"
 
 homepage := Some(url("https://github.com/exist-db/exist-xqts-runner"))

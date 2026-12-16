@@ -23,6 +23,7 @@ import cats.effect.{IO, Resource}
 import java.io.InputStream
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
+import java.util.HexFormat
 import scala.annotation.tailrec
 
 /**
@@ -87,6 +88,16 @@ object Checksum {
       .attempt
       .unsafeRunSync()
   }
+
+  /**
+   * Calculates the lowercase hexadecimal checksum of a file.
+   *
+   * @param file       the path to the file to checksum
+   * @param algorithm  the algorithm to use for calculating the checksum.
+   * @param bufferSize the size of the buffer to use when calculating the checksum (default is 16 KB)
+   */
+  def checksumHex(file: Path, algorithm: Algorithm, bufferSize: Int = 16 * 1024): Either[Throwable, String] =
+    checksum(file, algorithm, bufferSize).map(HexFormat.of().formatHex)
 
   /**
    * Gets Message Digest algorithm.

@@ -277,6 +277,20 @@ object XQTSRunner {
         sys.exit(EXIT_CODE_INVALID_ARGS)
     }
   }
+
+  private[runner] def verifySha256(path: Path, sha256: String): Either[Throwable, Path] = {
+    if (sha256.isEmpty) {
+      Right(path)
+    } else {
+      Checksum.checksumHex(path, SHA256).flatMap { pathSha256 =>
+        if (sha256.equalsIgnoreCase(pathSha256)) {
+          Right(path)
+        } else {
+          Left(new IOException(s"Downloaded file checksum is: $pathSha256 but expected $sha256"))
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -431,15 +445,7 @@ private class XQTSRunner {
         logger.info(s"No expected sha256 configured for $path; skipping checksum verification")
         Right(path)
       } else {
-        Checksum.checksum(path, SHA256).map(_.map(_.toChar).mkString) match {
-          case Right(pathSha256) =>
-            if (sha256.equals(pathSha256)) {
-              Right(path)
-            } else {
-              Left(new IOException(s"Downloaded file checksum is: $pathSha256 but expected $sha256"))
-            }
-          case Left(e) => Left(e)
-        }
+        XQTSRunner.verifySha256(path, sha256)
       }
     }
 

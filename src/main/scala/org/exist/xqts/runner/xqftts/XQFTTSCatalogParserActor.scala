@@ -23,7 +23,7 @@ import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
 import org.apache.pekko.actor.ActorRef
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
@@ -67,7 +67,6 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
   // Current test-case state
   private var currentTestCaseName: Option[String] = None
   private var currentTestCaseFilePath: Option[String] = None
-  private var currentTestCaseScenario: Option[String] = None
   private var currentQueryName: Option[String] = None
   private var currentInputFiles: List[(String, String)] = List.empty // (variable, sourceID)
   private var currentContextItem: Option[String] = None // sourceID for context item
@@ -83,7 +82,6 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
   // Offset paths from the catalog root element
   private var queryOffsetPath: String = XQUERY_QUERY_OFFSET
   private var resultOffsetPath: String = RESULT_OFFSET
-  private var sourceOffsetPath: String = "./"
   private var queryFileExtension: String = XQUERY_FILE_EXT
 
   // Test set tracking
@@ -149,7 +147,7 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
         )
       )
     )
-    parseIO.unsafeRunSync()(IORuntime.global)
+    parseIO.unsafeRunSync()
 
     matchedTestSets
   }
@@ -180,7 +178,6 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
         // Read offset paths from catalog root attributes
         asyncReader.getAttributeValueOpt(ATTR_XQUERY_QUERY_OFFSET_PATH).foreach(v => queryOffsetPath = v)
         asyncReader.getAttributeValueOpt(ATTR_RESULT_OFFSET_PATH).foreach(v => resultOffsetPath = v)
-        asyncReader.getAttributeValueOpt(ATTR_SOURCE_OFFSET_PATH).foreach(v => sourceOffsetPath = v)
         asyncReader.getAttributeValueOpt(ATTR_XQUERY_FILE_EXTENSION).foreach(v => queryFileExtension = v)
 
       case START_ELEMENT if asyncReader.getLocalName == ELEM_SOURCE && groupStack.isEmpty =>
@@ -237,7 +234,6 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
         currentTestCaseName = asyncReader.getAttributeValueOpt(ATTR_NAME)
         currentTestCaseFilePath = asyncReader.getAttributeValueOpt(ATTR_FILE_PATH)
           .orElse(currentFilePath.reverse.collectFirst { case Some(fp) => fp })
-        currentTestCaseScenario = asyncReader.getAttributeValueOpt(ATTR_SCENARIO)
         currentQueryName = None
         currentInputFiles = List.empty
         currentContextItem = None
@@ -366,7 +362,6 @@ class XQFTTSCatalogParserActor(xmlParserBufferSize: Int, testCaseRunnerRouter: A
         // Reset test case state
         currentTestCaseName = None
         currentTestCaseFilePath = None
-        currentTestCaseScenario = None
         currentQueryName = None
         currentInputFiles = List.empty
         currentContextItem = None

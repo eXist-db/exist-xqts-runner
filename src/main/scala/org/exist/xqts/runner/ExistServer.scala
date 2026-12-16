@@ -21,15 +21,21 @@ import java.io._
 import java.nio.charset.Charset
 import java.nio.file.{Files, Path, Paths}
 import java.util.Properties
+import java.util.regex.Pattern
 import org.exist.source.{Source, StringSource}
 import org.exist.storage.{DBBroker, XQueryPool}
+import org.exist.storage.serializers.EXistOutputKeys
 import org.exist.util.serializer.XQuerySerializer
 import org.exist.xquery.{CompiledXQuery, Function, XPathException, XQuery, XQueryContext}
+import org.exist.xquery.functions.fn.FunSerialize
 import org.exist.xquery.value.AnyURIValue
+import org.xml.sax.SAXException
 
+import scala.annotation.tailrec
+import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
 import ExistServer.{CompilationTime, _}
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import cats.effect.{Clock, IO, Resource}
 import com.evolvedbinary.j8fu.function.{QuadFunctionE, TriFunctionE}
 
@@ -38,8 +44,11 @@ import javax.xml.transform.OutputKeys
 import org.exist.dom.memtree.DocumentImpl
 import org.exist.storage.txn.Txn
 import org.exist.xmldb.XmldbURI
-import org.exist.xqts.runner.XQTSParserActor.{DecimalFormat, Module, Namespace}
+import org.exist.xqts.runner.XQTSParserActor.{DecimalFormat, Environment, Module, Namespace}
 import org.exist.xquery.value._
+import java.nio.ByteBuffer
+import java.nio.charset.{CharacterCodingException, CodingErrorAction}
+import org.exist.xquery.ErrorCodes
 
 object ExistServer {
   type ExecutionTime = Long
@@ -80,6 +89,40 @@ object ExistServer {
 
   case class QueryError(errorCode: String, message: String)
 
+  private val SERIALIZATION_ERROR_CODE_PATTERN: Pattern =
+    Pattern.compile("(?:err:)?(SE(?:NR|RE|PM)\\d{4})")
+
+  /**
+   * Extracts a [[QueryError]] from a [[SAXException]] raised during serialization.
+   * Walks the exception chain for an [[XPathException]] or a W3C serialization error
+   * code (SENR*, SERE*, SEPM*), falling back to SENR0001 to match eXist's `fn:serialize`.
+   */
+  private[runner] def serializationErrorFromSax(e: SAXException): QueryError = {
+    @tailrec
+    def findCause(maybeThrowable: Option[Throwable]): Option[QueryError] = {
+      maybeThrowable match {
+        case None =>
+          None
+        case Some(xp: XPathException) =>
+          Some(QueryError(xp))
+        case Some(other: Throwable) =>
+          val msg = Option(other.getMessage).getOrElse("")
+          val matcher = SERIALIZATION_ERROR_CODE_PATTERN.matcher(msg)
+          if (matcher.find()) {
+            Some(QueryError(matcher.group(1), msg))
+          } else {
+            val next = other match {
+              case sax: SAXException => Option(sax.getException).orElse(Option(sax.getCause))
+              case _ => Option(other.getCause)
+            }
+            findCause(next.filterNot(_ eq other))
+          }
+      }
+    }
+
+    findCause(Option(e)).getOrElse(QueryError("SENR0001", Option(e.getMessage).getOrElse(e.toString)))
+  }
+
   /**
    * The system property naming the home directory of an eXist-db installation.
    */
@@ -100,7 +143,11 @@ object ExistServer {
    */
   def configFile(configFile: Option[Path]): Either[String, Path] = configFile match {
     case Some(file) =>
-      Right(file)
+      if (Files.isRegularFile(file)) {
+        Right(file)
+      } else {
+        Left(s"The eXist-db configuration file does not exist or is not a regular file: ${file.toAbsolutePath}")
+      }
 
     case None =>
       sys.props.get(EXIST_HOME_PROPERTY).map(Paths.get(_)) match {
@@ -200,9 +247,59 @@ class ExistServer(configFile: Path) {
   }
 }
 
-private object ExistConnection {
+private[runner] object ExistConnection {
   def apply(brokerRes: Resource[IO, DBBroker], contextAttributesSupplier: () => Map[String, AnyRef] = () => Map.empty) =
     new ExistConnection(brokerRes, contextAttributesSupplier)
+
+  @throws[XPathException]
+  private[runner] def decodeTextResource(uri: String, data: Array[Byte], charset: Charset): Reader = {
+    val decoder = charset.newDecoder()
+      .onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+    val decoded = try {
+      decoder.decode(ByteBuffer.wrap(data)).toString
+    } catch {
+      case e: CharacterCodingException =>
+        throw new XPathException(ErrorCodes.FOUT1190, s"Cannot decode text resource '$uri' using charset ${charset.name()}: ${e.getMessage}", e)
+    }
+    val withoutBom = if (decoded.nonEmpty && decoded.charAt(0) == '\uFEFF') decoded.substring(1) else decoded
+    validateXmlCharacters(uri, withoutBom)
+    new StringReader(withoutBom)
+  }
+
+  @throws[XPathException]
+  private def validateXmlCharacters(uri: String, text: String): Unit = {
+    var i = 0
+    while (i < text.length) {
+      val c = text.charAt(i)
+      val valid =
+        c == 0x9 || c == 0xA || c == 0xD ||
+          (c >= 0x20 && c <= 0xD7FF) ||
+          (c >= 0xE000 && c <= 0xFFFD)
+      if (valid) {
+        i += 1
+      } else if (Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text.charAt(i + 1))) {
+        i += 2
+      } else {
+        throw new XPathException(
+          ErrorCodes.FOUT1190,
+          f"Text resource '$uri' contains character not permitted in XML: U+${c.toInt}%04X"
+        )
+      }
+    }
+  }
+
+  @throws[XPathException]
+  private[runner] def unwrapParsedDocument(uri: String, parsed: Either[ExistServerException, DocumentImpl]): DocumentImpl = {
+    parsed match {
+      case Right(doc) => doc
+      case Left(err) =>
+        throw new XPathException(ErrorCodes.FODC0002, s"Cannot parse document '$uri': ${err.getMessage}", err.t)
+    }
+  }
+
+  private[runner] def defaultCollationUri(environment: Option[Environment]): Option[String] =
+    environment.flatMap(_.collation).filter(_.default).map(_.uri.toString)
 }
 
 /**
@@ -271,7 +368,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
         }
       }
     }
-    implicit val runtime = IORuntime.global
     Try(res.unsafeRunSync()).toEither.left.map(t => ExistServerException(t))
   }
 
@@ -297,14 +393,15 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
                     cacheCompiled: Boolean,
                     staticBaseUri: Option[String],
                     contextSequence: Option[Sequence],
-                    availableDocuments: Seq[(String, DocumentImpl)] = Seq.empty,
+                    availableDocuments: Seq[(String, Array[Byte])] = Seq.empty,
                     availableCollections: Seq[(String, List[DocumentImpl])] = Seq.empty,
-                    availableTextResources: Seq[(String, Charset, String)] = Seq.empty,
+                    availableTextResources: Seq[(String, Charset, Array[Byte])] = Seq.empty,
                     namespaces: Seq[Namespace] = Seq.empty,
                     externalVariables: Seq[(String, Sequence)] = Seq.empty,
                     decimalFormats: Seq[DecimalFormat] = Seq.empty,
                     modules: Seq[Module] = Seq.empty,
-                    xpath1Compatibility: Boolean = false
+                    xpath1Compatibility: Boolean = false,
+                    defaultCollation: Option[String] = None
                   ): Either[ExistServerException, Result] = {
 
     /**
@@ -522,23 +619,27 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
      */
     def setupContext(context: XQueryContext)(
       staticBaseUri: Option[String],
-      availableDocuments: Seq[(String, DocumentImpl)],
+      availableDocuments: Seq[(String, Array[Byte])],
       availableCollections: Seq[(String, List[DocumentImpl])],
-      availableTextResources: Seq[(String, Charset, String)],
+      availableTextResources: Seq[(String, Charset, Array[Byte])],
       namespaces: Seq[Namespace],
       externalVariables: Seq[(String, Sequence)],
       decimalFormats: Seq[DecimalFormat],
       modules: Seq[Module],
-      xpath1Compatibility: Boolean
+      xpath1Compatibility: Boolean,
+      defaultCollation: Option[String]
     ): XQueryContext = {
 
       // Turn on/off XPath 1.0 backwards compatibility.
       context.setBackwardsCompatibility(xpath1Compatibility)
 
-      // set dynamically available documents
+      // set dynamically available documents (parsed lazily so malformed XML fixtures raise FODC0002 on fn:doc,
+      // and memoized per query execution to preserve fn:doc node identity stability)
       type DocumentSupplier = TriFunctionE[DBBroker, Txn, String, com.evolvedbinary.j8fu.Either[DocumentImpl, org.exist.dom.persistent.DocumentImpl], XPathException]
-      for ((uri, doc) <- availableDocuments) {
-        val supplier: DocumentSupplier = (_, _, _) => com.evolvedbinary.j8fu.Either.Left(doc)
+      for ((uri, rawXml) <- availableDocuments) {
+        lazy val parsed: Either[ExistServerException, DocumentImpl] = SAXParser.parseXml(rawXml)
+        val supplier: DocumentSupplier = (_, _, docUri) =>
+          com.evolvedbinary.j8fu.Either.Left(ExistConnection.unwrapParsedDocument(docUri, parsed))
         context.addDynamicallyAvailableDocument(uri, supplier)
       }
 
@@ -551,15 +652,19 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
         context.addDynamicallyAvailableCollection(uri, supplier)
       }
 
-      // set dynamically available text resources
+      // set dynamically available text resources (decoded lazily with strict error reporting)
       type TextResourceSupplier = QuadFunctionE[DBBroker, Txn, String, Charset, Reader, XPathException]
-      for ((uri, charset, text) <- availableTextResources) {
-        val supplier: TextResourceSupplier = (_, _, _, _) => new StringReader(text)
+      for ((uri, charset, data) <- availableTextResources) {
+        val supplier: TextResourceSupplier = (_, _, resourceUri, requestedCharset) =>
+          ExistConnection.decodeTextResource(resourceUri, data, Option(requestedCharset).getOrElse(charset))
         context.addDynamicallyAvailableTextResource(uri, charset, supplier)
       }
 
       // set the static base uri
-      staticBaseUri.map(baseUri => context.setBaseURI(new AnyURIValue(baseUri)))
+      staticBaseUri.foreach(baseUri => context.setBaseURI(new AnyURIValue(baseUri)))
+
+      // set the default collation (after static base URI so relative URIs resolve against it)
+      defaultCollation.foreach(context.setDefaultCollation)
 
       // setup any static namespace
       for (namespace <- namespaces) {
@@ -603,7 +708,7 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
 
     val source = new StringSource(query)
     val fnConfigureContext: XQueryContext => XQueryContext = { ctx =>
-      val configured = setupContext(ctx)(staticBaseUri, availableDocuments, availableCollections, availableTextResources, namespaces, externalVariables, decimalFormats, modules, xpath1Compatibility)
+      val configured = setupContext(ctx)(staticBaseUri, availableDocuments, availableCollections, availableTextResources, namespaces, externalVariables, decimalFormats, modules, xpath1Compatibility, defaultCollation)
       // Set global context attributes (e.g., ft.stopWordURIMap, ft.thesaurusURIMap from XQFTTS catalog)
       for ((key, value) <- contextAttributesSupplier()) {
         configured.setAttribute(key, value.asInstanceOf[Object])
@@ -631,7 +736,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
       }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    implicit val runtime = IORuntime.global
     val queryResult = res.unsafeRunSync()
     queryResult
   }
@@ -692,7 +796,46 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
     sequenceToStringImpl(sequence, outputProperties, sanitize = false)
   }
 
-  private def sequenceToStringImpl(sequence: Sequence, outputProperties: Properties, sanitize: Boolean): String = {
+  /**
+   * Serializes a Sequence to a raw String using the given output properties,
+   * capturing serialization errors (XPathException / SAXException) as [[QueryError]]
+   * rather than throwing.
+   *
+   * @param sequence         the sequence to serialize.
+   * @param outputProperties the serialization properties (copied before use so caller's properties are not mutated).
+   * @param normalize        if true, applies XDM sequence normalization via [[FunSerialize.normalize]]
+   *                         when the output method requires it (XML/HTML/XHTML/text), matching `fn:serialize`
+   *                         error checking (e.g. SENR0001 on standalone attribute/namespace nodes).
+   * @return Left(serverException) on unexpected errors, Right(Left(queryError)) on serialization errors,
+   *         or Right(Right(serialized)) on success.
+   */
+  def serializeSequence(
+    sequence: Sequence,
+    outputProperties: Properties,
+    normalize: Boolean = false
+  ): Either[ExistServerException, Either[QueryError, String]] = {
+    try {
+      Right(Right(sequenceToStringImpl(sequence, outputProperties, sanitize = false, normalize = normalize)))
+    } catch {
+      case e: XPathException =>
+        Right(Left(QueryError(e)))
+      case e: SAXException =>
+        Right(Left(ExistServer.serializationErrorFromSax(e)))
+      case e: StackOverflowError =>
+        Left(ExistServerException(e))
+      case NonFatal(e) =>
+        e.getCause match {
+          case xp: XPathException =>
+            Right(Left(QueryError(xp)))
+          case sax: SAXException =>
+            Right(Left(ExistServer.serializationErrorFromSax(sax)))
+          case _ =>
+            Left(ExistServerException(e))
+        }
+    }
+  }
+
+  private def sequenceToStringImpl(sequence: Sequence, outputProperties: Properties, sanitize: Boolean, normalize: Boolean = false): String = {
 
     val res: IO[String] = SingleThreadedExecutorPool.newResource().use { singleThreadedExecutor =>
       val writerRes =
@@ -708,8 +851,18 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
       writerRes.evalOn(singleThreadedExecutor.executionContext).use {
         case (broker, writer) =>
           IO.delay {
-            val serializer = new XQuerySerializer(broker, outputProperties, writer)
-            serializer.serialize(sequence)
+            val propsCopy = new Properties()
+            propsCopy.putAll(outputProperties)
+            val serializer = new XQuerySerializer(broker, propsCopy, writer)
+            val toSerialize =
+              if (normalize && serializer.normalize()) {
+                val itemSeparator = propsCopy.getProperty(EXistOutputKeys.ITEM_SEPARATOR, " ")
+                val ctx = new XQueryContext(broker.getBrokerPool)
+                FunSerialize.normalize(null, ctx, sequence, itemSeparator)
+              } else {
+                sequence
+              }
+            serializer.serialize(toSerialize)
             val result = writer.getBuffer.toString
             if (sanitize) result.replace("\r", "").replace("\n", ", ") else result
           }.evalOn(singleThreadedExecutor.executionContext)
@@ -717,7 +870,6 @@ class ExistConnection(brokerRes: Resource[IO, DBBroker], contextAttributesSuppli
     }
 
     // TODO(AR) should we just return IO from here and allow the caller to do the execution?
-    implicit val runtime = IORuntime.global
     res.unsafeRunSync()
   }
 }

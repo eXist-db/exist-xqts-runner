@@ -17,7 +17,7 @@
 
 package org.exist.xqts.runner
 
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 
 import java.io.Writer
 import java.nio.charset.StandardCharsets
@@ -46,7 +46,10 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
   // brackets the full XQTS run, not just the serialization phase.
   private val runStarted: Instant = Instant.now()
   private var observedXqtsVersion: Option[String] = None
-  private var observedTestCount: Long = 0L
+  // Keyed per test set so that re-serializing a set (a rewrite with more
+  // results) replaces its count instead of double-counting it.
+  private var observedTestCounts: Map[TestSetName, Int] = Map.empty
+  private var serializedTestSets: Set[TestSetName] = Set.empty
 
   override def receive: Receive = {
 
@@ -55,7 +58,11 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
       if (observedXqtsVersion.isEmpty) {
         observedXqtsVersion = Some(XQTSVersion.label(testSetResults.testSetRef.xqtsVersion))
       }
-      observedTestCount += testSetResults.results.size
+      observedTestCounts += (testSetResults.testSetRef.name -> testSetResults.results.size)
+      if (serializedTestSets.contains(testSetResults.testSetRef.name)) {
+        logger.info(s"Rewriting existing JUnit report for TestSet: ${testSetResults.testSetRef.name}.")
+      }
+      serializedTestSets += testSetResults.testSetRef.name
 
       val serializeIo: IO[Option[Throwable]] = dataDir
         .flatMap(dataFile(_, testSetResults.testSetRef.name))
@@ -65,8 +72,6 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
         .handleErrorWith(t => IO.pure {
           Some(t)
         })
-
-      implicit val runtime = IORuntime.global
 
       serializeIo.unsafeRunSync() match {
         case None =>
@@ -88,8 +93,6 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
         .flatTap { case (dataDir, htmlDir) => aggregateJUnitReports(dataDir, htmlDir) }
         .map { case (_, htmlDir) => htmlDir }
         .attempt
-
-      implicit val runtime = IORuntime.global
 
       aggregateIO.unsafeRunSync() match {
         case Right(htmlDir) =>
@@ -118,7 +121,7 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
       started = runStarted,
       completed = Instant.now(),
       xqtsVersion = observedXqtsVersion,
-      testCount = observedTestCount
+      testCount = observedTestCounts.values.foldLeft(0L)(_ + _)
     )
     RunnerInfo.write(outputDir, runInfo) match {
       case Right(path) =>
@@ -144,7 +147,7 @@ class JUnitResultsSerializerActor(styleDir: Option[Path], outputDir: Path) exten
     dir.resolve("TEST-" + testSetName + ".xml")
   }
 
-  private def dataFileOutput(dataFile: Path): Resource[IO, _ <: Writer] = {
+  private def dataFileOutput(dataFile: Path): Resource[IO, ? <: Writer] = {
     Resource.make(IO {
       Files.newBufferedWriter(dataFile, StandardCharsets.UTF_8)
     })(writer => IO {

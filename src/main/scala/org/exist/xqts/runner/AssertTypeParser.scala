@@ -20,7 +20,7 @@ package org.exist.xqts.runner
 import org.parboiled2._
 import org.parboiled2.CharPredicate.AlphaNum
 import AssertTypeParser._
-import org.exist.xqts.runner.AssertTypeParser.TypeCardinality.TypeCardinality
+import org.exist.xqts.runner.AssertTypeParser.TypeCardinality
 import org.exist.xqts.runner.AssertTypeParser.TypeNode.{ExistTypeDescription, ExplicitExistTypeDescription, WildcardExistTypeDescription}
 import org.exist.xquery.{XPathException, Cardinality => ExistCardinality}
 import org.exist.xquery.value.{Type => ExistType}
@@ -39,14 +39,31 @@ object AssertTypeParser {
 
     sealed trait ExistTypeDescription {
       def hasParameterTypes: Boolean
+      def matchesCardinality(count: Int): Boolean
+      def matchesEmptySequence: Boolean
     }
 
     case class ExplicitExistTypeDescription(base: ExistTypeType, parameterTypes: Option[Seq[ExistTypeDescription]], cardinality: Option[ExistCardinality]) extends ExistTypeDescription {
-      override def hasParameterTypes = parameterTypes.map(_.nonEmpty).getOrElse(false)
+      override def hasParameterTypes: Boolean = parameterTypes.exists(_.nonEmpty)
+
+      override def matchesCardinality(count: Int): Boolean =
+        cardinality.getOrElse(ExistCardinality.EXACTLY_ONE) match {
+          case ExistCardinality.ZERO_OR_ONE => count <= 1
+          case ExistCardinality.EXACTLY_ONE => count == 1
+          case ExistCardinality.ONE_OR_MORE => count >= 1
+          case ExistCardinality.ZERO_OR_MORE => count >= 0
+          case ExistCardinality.EMPTY_SEQUENCE => count == 0
+          case _ => false
+        }
+
+      override def matchesEmptySequence: Boolean =
+        base == ExistType.EMPTY_SEQUENCE || matchesCardinality(0)
     }
 
     case object WildcardExistTypeDescription extends ExistTypeDescription {
-      override def hasParameterTypes = false
+      override def hasParameterTypes: Boolean = false
+      override def matchesCardinality(count: Int): Boolean = true
+      override def matchesEmptySequence: Boolean = true
     }
   }
 
@@ -107,9 +124,9 @@ object AssertTypeParser {
         existType,
         resolvedParams,
         cardinality.map(_.cardinality match {
-          case TypeCardinality.* => ExistCardinality.ZERO_OR_MORE
-          case TypeCardinality.+ => ExistCardinality.ONE_OR_MORE
-          case TypeCardinality.? => ExistCardinality.ZERO_OR_ONE
+          case TypeCardinality.`*` => ExistCardinality.ZERO_OR_MORE
+          case TypeCardinality.`+` => ExistCardinality.ONE_OR_MORE
+          case TypeCardinality.`?` => ExistCardinality.ZERO_OR_ONE
         })
       )
     }
@@ -133,9 +150,8 @@ object AssertTypeParser {
 
   case class CardinalityNode(cardinality: TypeCardinality) extends AstNode
 
-  object TypeCardinality extends Enumeration {
-    type TypeCardinality = Value
-    val *, +, ? = Value
+  enum TypeCardinality {
+    case `*`, `+`, `?`
   }
 
   /**
@@ -198,7 +214,10 @@ class AssertTypeParser(val input: ParserInput) extends Parser {
   }
 
   private def ExplicitFunctionType: Rule1[ExplicitFunctionTypeNode] = rule {
-    optional("xs:") ~ "function" ~ optional(Parameters) ~ optional(FunctionReturnType) ~ optional(Cardinality) ~> ExplicitFunctionTypeNode
+    optional("xs:") ~ "function" ~ optional(Parameters) ~ optional(FunctionReturnType) ~ optional(Cardinality) ~> {
+      (params: Option[ParametersNode], ret: Option[TypeNode], card: Option[CardinalityNode]) =>
+        ExplicitFunctionTypeNode(params, ret, card)
+    }
   }
 
   private def FunctionReturnType: Rule1[TypeNode] = rule {
@@ -206,7 +225,10 @@ class AssertTypeParser(val input: ParserInput) extends Parser {
   }
 
   private def ExplicitNonFunctionType: Rule1[ExplicitNonFunctionTypeNode] = rule {
-    TypeName ~ optional(Parameters) ~ optional(Cardinality) ~> ExplicitNonFunctionTypeNode
+    TypeName ~ optional(Parameters) ~ optional(Cardinality) ~> {
+      (name: TypeNameNode, params: Option[ParametersNode], card: Option[CardinalityNode]) =>
+        ExplicitNonFunctionTypeNode(name, params, card)
+    }
   }
 
 
@@ -233,9 +255,9 @@ class AssertTypeParser(val input: ParserInput) extends Parser {
   private def ParameterType: Rule1[TypeNode] = Type
 
   private def Cardinality: Rule1[CardinalityNode] = rule {
-    ch('*') ~> (() => CardinalityNode(TypeCardinality.*)) |
-      ch('+') ~> (() => CardinalityNode(TypeCardinality.+)) |
-      ch('?') ~> (() => CardinalityNode(TypeCardinality.?))
+    ch('*') ~> (() => CardinalityNode(TypeCardinality.`*`)) |
+      ch('+') ~> (() => CardinalityNode(TypeCardinality.`+`)) |
+      ch('?') ~> (() => CardinalityNode(TypeCardinality.`?`))
   }
 
   /**

@@ -24,19 +24,15 @@ import java.nio.file.{Files, Path}
 import java.util.regex.Pattern
 import org.apache.pekko.actor.ActorRef
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
 import javax.xml.stream.XMLStreamConstants.{CHARACTERS, END_DOCUMENT, END_ELEMENT, START_ELEMENT}
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
-import org.exist.xqts.runner.{Logger, XQTSParseException, XQTSParserActor, XQTSVersion}
-import org.exist.xqts.runner.XQTSParserActor._
-import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor._
+import org.exist.xqts.runner.{Logger, XQTSParseException, XQTSParserActor, XQTSVersion, getAttributeValue}
+import org.exist.xqts.runner.XQTSParserActor.*
+import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor.*
 import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor.ParseTestSet
 
 import scala.annotation.tailrec
@@ -182,7 +178,7 @@ class XQTS3CatalogParserActor(xmlParserBufferSize: Int, testSetParserRouter: Act
           val file = asyncReader.getAttributeValue(ATTR_FILE)
           val validation = Option(asyncReader.getAttributeValue(ATTR_VALIDATION)).filter(_.nonEmpty)
           val uri = Option(asyncReader.getAttributeValue(ATTR_URI)).filter(_.nonEmpty)
-          currentSource = Some(Source(role, xqtsPath.resolve(file), uri, validation.map(Validation.withName)))
+          currentSource = Some(Source(role, xqtsPath.resolve(file), uri, validation.map(Validation.valueOf)))
 
         case END_ELEMENT if (asyncReader.getLocalName == ELEM_SOURCE && currentEnv.nonEmpty) =>
           currentEnv = currentSource.map(source => currentEnv.map(env => env.copy(sources = source +: env.sources)))
@@ -276,8 +272,6 @@ class XQTS3CatalogParserActor(xmlParserBufferSize: Int, testSetParserRouter: Act
         )
       )
     )
-
-    implicit val runtime = IORuntime.global
 
     // TODO(AR) handleErrorWith for XQTSParseException and others?
     parseIO.unsafeRunSync()

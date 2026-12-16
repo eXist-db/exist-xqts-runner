@@ -17,14 +17,15 @@
 
 package org.exist.xqts.runner
 
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 
 import java.io.{IOException, InputStream, OutputStream}
 import java.nio.file.{Files, Path}
-import java.util.zip.{ZipEntry, ZipInputStream}
+import java.util.zip.{ZipEntry, ZipFile, ZipInputStream}
 import cats.effect.{IO, Resource}
 
 import scala.annotation.tailrec
+import scala.util.Using
 
 /**
  * Small functions for unzipping data.
@@ -104,9 +105,33 @@ object Unzip {
             }
         }
 
-    implicit val runtime = IORuntime.global
-
     unzipIO
       .unsafeRunSync()
+  }
+
+  /**
+   * Checks whether a zip archive is non-empty and every entry lives under the given top-level directory.
+   *
+   * @param src     the zip file.
+   * @param dirName the expected top-level directory name.
+   * @return true if the archive contains at least one entry and every entry starts with {@code dirName/}.
+   * @throws IOException if an error occurs whilst reading the {@code src} file.
+   */
+  @throws[IOException]
+  def hasTopLevelDir(src: Path, dirName: String): Boolean = {
+    val prefix = if (dirName.endsWith("/")) dirName else s"$dirName/"
+    Using.resource(new ZipFile(src.toFile)) { zf =>
+      val entries = zf.entries()
+      var sawEntry = false
+      var allMatch = true
+      while (allMatch && entries.hasMoreElements) {
+        sawEntry = true
+        val name = entries.nextElement().getName.replace('\\', '/')
+        if (!name.startsWith(prefix)) {
+          allMatch = false
+        }
+      }
+      sawEntry && allMatch
+    }
   }
 }

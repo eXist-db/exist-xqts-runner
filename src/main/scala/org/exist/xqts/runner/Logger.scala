@@ -117,5 +117,5 @@ object Logger {
    * @param clazz the class
    * @return the `Logger`.
    */
-  def apply(clazz: Class[_]): Logger = new Logger(SLF4JLoggerFactory.getLogger(clazz))
+  def apply(clazz: Class[?]): Logger = new Logger(SLF4JLoggerFactory.getLogger(clazz))
 }

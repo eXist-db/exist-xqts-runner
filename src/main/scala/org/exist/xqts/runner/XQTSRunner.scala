@@ -18,7 +18,7 @@
 package org.exist.xqts.runner
 
 import java.io.IOException
-import java.net.{URI, URL}
+import java.net.URI
 import java.nio.file.{Files, Path, Paths}
 import java.util.regex.Pattern
 
@@ -27,18 +27,16 @@ import com.typesafe.config.ConfigFactory
 import org.exist.xqts.runner.Checksum.SHA256
 import org.exist.xqts.runner.XQTSRunner.CmdConfig
 import org.exist.xqts.runner.XQTSRunnerActor.RunXQTS
-import XQTSRunner._
+import XQTSRunner.*
 import org.exist.xqts.runner.XQTSParserActor.Feature
-import org.exist.xqts.runner.XQTSParserActor.Feature._
+import org.exist.xqts.runner.XQTSParserActor.Feature.*
 import org.exist.xqts.runner.XQTSParserActor.Spec
-import org.exist.xqts.runner.XQTSParserActor.Spec._
+import org.exist.xqts.runner.XQTSParserActor.Spec.*
 import org.exist.xqts.runner.XQTSParserActor.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion._
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion.*
 import org.exist.xqts.runner.XQTSParserActor.XsdVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion._
 import org.exist.xqts.runner.qt3.XQTS3CatalogParserActor
 
-import scala.language.postfixOps
 import scala.util.Try
 
 /**
@@ -79,7 +77,8 @@ object XQTSRunner {
   private val EXIT_CODE_OK = 0
   private val EXIT_CODE_INVALID_ARGS = 1
   private val EXIT_CODE_NO_XQTS = 2
-  private val EXIT_CODE_EXIST_START_FAILED = 3
+  // Exit code 3 is reserved for HotSpot's -XX:+ExitOnOutOfMemoryError.
+  private val EXIT_CODE_EXIST_START_FAILED = 4
 
   /**
    * XQTS Features which are enabled by default.
@@ -127,17 +126,21 @@ object XQTSRunner {
   private val DEFAULT_XSD_VERSIONS = Seq.empty
 
   // Converters used for parsing the command line arguments.
-  private implicit val xqtsVersionRead: scopt.Read[XQTSVersion] = scopt.Read.reads(XQTSVersion.from(_))
-  private implicit val pathRead: scopt.Read[Path] = scopt.Read.reads(Paths.get(_))
-  private implicit val patternRead: scopt.Read[Pattern] = scopt.Read.reads(Pattern.compile(_))
-  private implicit val featureRead: scopt.Read[Feature] = scopt.Read.reads(Feature.fromXqtsName(_))
-  private implicit val specRead: scopt.Read[Spec] = scopt.Read.reads(Spec.withName(_))
-  private implicit val xmlVersionRead: scopt.Read[XmlVersion] = scopt.Read.reads(XmlVersion.withName(_))
-  private implicit val xsdVersionRead: scopt.Read[XsdVersion] = scopt.Read.reads(XsdVersion.withName(_))
+  private given xqtsVersionRead: scopt.Read[XQTSVersion] = scopt.Read.reads(XQTSVersion.from(_))
+  private given pathRead: scopt.Read[Path] = scopt.Read.reads(Paths.get(_))
+  private given patternRead: scopt.Read[Pattern] = scopt.Read.reads(Pattern.compile(_))
+  private given featureRead: scopt.Read[Feature] = scopt.Read.reads(Feature.fromXqtsName(_))
+  private given specRead: scopt.Read[Spec] = scopt.Read.reads(Spec.valueOf(_))
+  private given xmlVersionRead: scopt.Read[XmlVersion] = scopt.Read.reads(XmlVersion.valueOf(_))
+  private given xsdVersionRead: scopt.Read[XsdVersion] = scopt.Read.reads(XsdVersion.valueOf(_))
 
   private def fileExists(f: Path): Either[String, Unit] = if (Files.exists(f)) {
     Right(())
   } else Left(s"${f.toAbsolutePath} does not exist")
+
+  private def isRegularFile(f: Path): Either[String, Unit] = if (Files.isRegularFile(f)) {
+    Right(())
+  } else Left(s"${f.toAbsolutePath} does not exist or is not a regular file")
 
   private def isDirOrNotExists(f: Path): Either[String, Unit] = if (Files.isDirectory(f) || !Files.exists(f)) {
     Right(())
@@ -245,7 +248,7 @@ object XQTSRunner {
       opt[Path]('c', "exist-config")
         .valueName("<conf.xml>")
         .text(s"The configuration file (conf.xml) of the eXist-db version under test, to start the embedded eXist-db with. If not provided then conf.xml or etc/conf.xml in the directory named by the ${ExistServer.EXIST_HOME_PROPERTY} system property is used")
-        .validate(fileExists)
+        .validate(isRegularFile)
         .action((x, c) => c.copy(existConfig = Some(x)))
 
       note("The test-set-pattern argument takes preference over the test-set argument")
@@ -272,6 +275,29 @@ object XQTSRunner {
       case None =>
         // arguments are bad, error message will have been displayed
         sys.exit(EXIT_CODE_INVALID_ARGS)
+    }
+  }
+
+  private[runner] def verifySha256(path: Path, sha256: String): Either[Throwable, Path] = {
+    if (sha256.isEmpty) {
+      Right(path)
+    } else {
+      Checksum.checksumHex(path, SHA256).flatMap { pathSha256 =>
+        if (sha256.equalsIgnoreCase(pathSha256)) {
+          Right(path)
+        } else {
+          Left(new IOException(s"Downloaded file checksum is: $pathSha256 but expected $sha256"))
+        }
+      }
+    }
+  }
+
+  private[runner] def resolveExtractDir(xqtsZip: Path, localDir: Path, hasDir: Option[String]): Path = {
+    hasDir match {
+      case Some(dirName) if !Unzip.hasTopLevelDir(xqtsZip, dirName) =>
+        localDir.resolve(dirName)
+      case _ =>
+        localDir
     }
   }
 }
@@ -342,15 +368,17 @@ private class XQTSRunner {
 
             // 4) register the shutdown process
             //TODO(AR) should likely switch to Coordinated Shutdown, see: https://doc.akka.io/docs/akka/2.5/actors.html#coordinated-shutdown
+            // System.exit (not sys.exit): Scala 3 SAM conversion to Runnable
+            // requires a Unit/void body; sys.exit's Nothing return breaks LambdaMetafactory.
             system.registerOnTermination(() => {
               server.stopServer()
-              sys.exit(EXIT_CODE_OK)
+              System.exit(EXIT_CODE_OK)
             })
 
             // 5) start the XQTSRunner actor
             val parserActorClass = getParserActorClass(cmdConfig.xqtsVersion)
             val serializerActorClass = getSerializerActorClass()
-            val xqtsRunner = system.actorOf(Props(classOf[XQTSRunnerActor], settings.xmlParserBufferSize, server, parserActorClass, serializerActorClass, styleDir, cmdConfig.outputDir.getOrElse(Paths.get(settings.outputDir))), name = "XQTSRunner")
+            val xqtsRunner = system.actorOf(Props(classOf[XQTSRunnerActor], settings.xmlParserBufferSize, server, parserActorClass, serializerActorClass, styleDir, cmdConfig.outputDir.getOrElse(Paths.get(settings.outputDir)), None), name = "XQTSRunner")
             xqtsRunner ! RunXQTS(cmdConfig.xqtsVersion, localXqtsDir, getEnabled(DEFAULT_FEATURES)(cmdConfig.enableFeatures, cmdConfig.disableFeatures).toSet, getEnabled(DEFAULT_SPECS)(cmdConfig.enableSpecs, cmdConfig.disableSpecs).toSet, getEnabled(DEFAULT_XML_VERSIONS)(cmdConfig.enableXmlVersions, cmdConfig.disableXmlVersions).toSet, getEnabled(DEFAULT_XSD_VERSIONS)(cmdConfig.enableXsdVersions, cmdConfig.disableXsdVersions).toSet, settings.commonResourceCacheMaxSize, cmdConfig.testSetPattern.map(Right(_)).getOrElse(Left(cmdConfig.testSets.toSet)), cmdConfig.testCasePattern.map(Right(_)).getOrElse(Left(cmdConfig.testCases.toSet)), cmdConfig.excludeTestSets.toSet, cmdConfig.excludeTestCases.toSet, cmdConfig.storeUpdateSources)
 
           case Left(throwable) =>
@@ -380,7 +408,7 @@ private class XQTSRunner {
    * @throws IllegalArgumentException if we don't support the requested XQTS version.
    */
   @throws[IllegalArgumentException]
-  private def getParserActorClass(xqtsVersion: XQTSVersion): Class[_ <: XQTSParserActor] = {
+  private def getParserActorClass(xqtsVersion: XQTSVersion): Class[? <: XQTSParserActor] = {
     xqtsVersion match {
       case XQTS_3_1 | XQTS_HEAD | XQTS_QT4 =>
         classOf[XQTS3CatalogParserActor]
@@ -395,7 +423,7 @@ private class XQTSRunner {
    *
    * @return the serializer for the XQTS.
    */
-  private def getSerializerActorClass(): Class[_ <: XQTSResultsSerializerActor] = {
+  private def getSerializerActorClass(): Class[? <: XQTSResultsSerializerActor] = {
     classOf[JUnitResultsSerializerActor]
   }
 
@@ -426,15 +454,7 @@ private class XQTSRunner {
         logger.info(s"No expected sha256 configured for $path; skipping checksum verification")
         Right(path)
       } else {
-        Checksum.checksum(path, SHA256).map(_.map(_.toChar).mkString) match {
-          case Right(pathSha256) =>
-            if (sha256.equals(pathSha256)) {
-              Right(path)
-            } else {
-              Left(new IOException(s"Downloaded file checksum is: $pathSha256 but expected $sha256"))
-            }
-          case Left(e) => Left(e)
-        }
+        XQTSRunner.verifySha256(path, sha256)
       }
     }
 
@@ -451,8 +471,8 @@ private class XQTSRunner {
 
     def download(xqtsUrl: String, sha256: String, xqtsLocalPath: Path): Either[Throwable, Path] = {
       def getFile(dest: Path): Path = {
-        import sys.process._
-        new URL(xqtsUrl) #> dest.toFile !!;
+        import scala.sys.process.*
+        (URI.create(xqtsUrl).toURL #> dest.toFile).!!
         dest
       }
 
@@ -462,18 +482,19 @@ private class XQTSRunner {
       }
     }
 
-    def expandToLocalCopy(xqtsZip: Path, xqtsLocalPath: Path): Either[Throwable, Path] = {
-      logger.info(s"Expanding XQTS from: $xqtsZip to: $xqtsLocalPath")
+    def expandToLocalCopy(xqtsZip: Path, xqtsLocalPath: Path, hasDir: Option[String]): Either[Throwable, Path] = {
       try {
+        val targetDir = XQTSRunner.resolveExtractDir(xqtsZip, xqtsLocalPath, hasDir)
+        logger.info(s"Expanding XQTS from: $xqtsZip to: $targetDir")
         // create dest if doesn't exist
-        if (!Files.exists(xqtsLocalPath)) {
-          Files.createDirectories(xqtsLocalPath)
+        if (!Files.exists(targetDir)) {
+          Files.createDirectories(targetDir)
         }
 
         // unzip the file
-        org.exist.xqts.runner.Unzip.unzip(xqtsZip, xqtsLocalPath)
+        org.exist.xqts.runner.Unzip.unzip(xqtsZip, targetDir)
 
-        Right(xqtsLocalPath)
+        Right(targetDir)
       } catch {
         case e: IOException =>
           Left(e)
@@ -485,7 +506,7 @@ private class XQTSRunner {
         case scala.util.Failure(t) =>
           Left(t)
         case scala.util.Success(localDir) =>
-          val localXqtsDir = xqtsVersionConfig.hasDir.map(hasDir => localDir.resolve(hasDir)).getOrElse(localDir.resolve(XQTSVersion.label(xqtsVersion)))
+          val localXqtsDir = xqtsVersionConfig.hasDir.map(hasDir => localDir.resolve(hasDir)).getOrElse(localDir)
           if (hasLocalCopy(localXqtsDir, xqtsVersionConfig.checkFile)) {
             logger.info(s"Found XQTS at: $localXqtsDir")
             Right(localXqtsDir)
@@ -494,12 +515,12 @@ private class XQTSRunner {
             hasDownload(xqtsVersionConfig.url, xqtsVersionConfig.sha256, localDir) match {
               case Right(Some(existingPath)) =>
                 logger.info(s"Found downloaded XQTS at: $existingPath")
-                expandToLocalCopy(existingPath, localDir)
+                expandToLocalCopy(existingPath, localDir, xqtsVersionConfig.hasDir)
                   .map(_ => localXqtsDir)
               case Right(None) =>
                 logger.info(s"No downloaded copy found, downloading XSTS from: ${xqtsVersionConfig.url} to $localDir...")
                 download(xqtsVersionConfig.url, xqtsVersionConfig.sha256, localDir)
-                  .flatMap(expandToLocalCopy(_, localDir))
+                  .flatMap(expandToLocalCopy(_, localDir, xqtsVersionConfig.hasDir))
                   .map(_ => localXqtsDir)
               case Left(t) => Left(t)
             }

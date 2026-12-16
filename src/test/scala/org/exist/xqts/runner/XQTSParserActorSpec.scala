@@ -17,10 +17,10 @@
 
 package org.exist.xqts.runner
 
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
+import org.exist.xqts.runner.XQTSParserActor.Feature
+import org.exist.xqts.runner.XQTSParserActor.Spec
+import org.exist.xqts.runner.XQTSParserActor.XmlVersion
+import org.exist.xqts.runner.XQTSParserActor.XsdVersion
 import org.exist.xqts.runner.XQTSParserActor._
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -164,6 +164,35 @@ class XQTSParserActorSpec extends AnyWordSpec with Matchers {
 
     "not meet a put dependency when none of its values is supported" in {
       missing(Dependency(DependencyType.Put, "attribute comment", satisfied = true)) should not be empty
+    }
+  }
+
+  "TestCaseRunnerActor.requiresXPath1Compatibility" should {
+
+    "return true only when xpath-1.0-compatibility is required with satisfied=true" in {
+      TestCaseRunnerActor.requiresXPath1Compatibility(Seq(
+        feature("xpath-1.0-compatibility", satisfied = true)
+      )) shouldBe true
+    }
+
+    "return false when xpath-1.0-compatibility has satisfied=false" in {
+      TestCaseRunnerActor.requiresXPath1Compatibility(Seq(
+        feature("xpath-1.0-compatibility", satisfied = false)
+      )) shouldBe false
+    }
+
+    "return false for other feature dependencies such as higherOrderFunctions or serialization" in {
+      TestCaseRunnerActor.requiresXPath1Compatibility(Seq(
+        feature("higherOrderFunctions", satisfied = true),
+        feature("serialization", satisfied = true),
+        feature("moduleImport", satisfied = true)
+      )) shouldBe false
+    }
+
+    "return false for non-feature dependencies" in {
+      TestCaseRunnerActor.requiresXPath1Compatibility(Seq(
+        Dependency(DependencyType.Spec, "XQ31+", satisfied = true)
+      )) shouldBe false
     }
   }
 }

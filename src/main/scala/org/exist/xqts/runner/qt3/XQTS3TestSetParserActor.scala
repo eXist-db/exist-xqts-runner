@@ -23,22 +23,18 @@ import java.nio.channels.SeekableByteChannel
 import java.nio.file.{Files, Path}
 import org.apache.pekko.actor.{Actor, ActorRef}
 import cats.effect.IO
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
 import com.fasterxml.aalto.AsyncXMLStreamReader.EVENT_INCOMPLETE
 import com.fasterxml.aalto.{AsyncByteBufferFeeder, AsyncXMLStreamReader}
 
 import javax.xml.namespace.{NamespaceContext, QName}
 import javax.xml.stream.XMLStreamConstants.{CDATA, CHARACTERS, END_DOCUMENT, END_ELEMENT, START_ELEMENT}
 import net.sf.saxon.value.AnyURIValue
-import org.exist.xqts.runner.{Logger, Stack, XQTSParseException}
+import org.exist.xqts.runner.{Logger, Stack, XQTSParseException, getAttributeValue, getAttributeValueOpt, getAttributeValueOptNE}
 import org.exist.xqts.runner.TestCaseRunnerActor.{AssumptionFailedResult, RunTestCase}
-import org.exist.xqts.runner.XQTSParserActor.Feature.Feature
-import org.exist.xqts.runner.XQTSParserActor.Spec.Spec
-import org.exist.xqts.runner.XQTSParserActor.XmlVersion.XmlVersion
-import org.exist.xqts.runner.XQTSParserActor.XsdVersion.XsdVersion
-import org.exist.xqts.runner.XQTSParserActor.{missingDependencies, _}
+import org.exist.xqts.runner.XQTSParserActor.*
 import org.exist.xqts.runner.XQTSRunnerActor.{ParsedTestSet, ParsingTestSet, RanTestCase, RunningTestCase}
-import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor._
+import org.exist.xqts.runner.qt3.XQTS3TestSetParserActor.*
 
 import java.util.regex.Pattern
 import scala.annotation.tailrec
@@ -91,10 +87,47 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
   override def receive: Receive = {
     case ParseTestSet(testSetRef, testCases, features, specs, xmlVersions, xsdVersions, excludeTestCases, globalEnvironments, manager) =>
       logger.info(s"Parsing XQTS TestSet: ${testSetRef.file}...")
+      resetParseState()
       manager ! ParsingTestSet(testSetRef)
-      val parsedTestSet = parseTestSet(testSetRef, testCases, features, specs, xmlVersions, xsdVersions, excludeTestCases, globalEnvironments, manager)
-      logger.info(s"Parsed XQTS TestSet: ${testSetRef.file} OK.")
+      val parsedTestSet = try {
+        val result = parseTestSet(testSetRef, testCases, features, specs, xmlVersions, xsdVersions, excludeTestCases, globalEnvironments, manager)
+        logger.info(s"Parsed XQTS TestSet: ${testSetRef.file} OK.")
+        result
+      } catch {
+        // A partial parse must still send ParsedTestSet listing the test
+        // cases accumulated (and hence dispatched) so far, otherwise the
+        // manager would consider the test set forever incomplete and its
+        // already-run results would never be serialized.
+        case scala.util.control.NonFatal(t) =>
+          logger.error(s"Error whilst parsing XQTS TestSet: ${testSetRef.file}; reporting the ${currentTestSet.map(_.testCases.size).getOrElse(0)} test case(s) parsed before the error", t)
+          currentTestSet
+      }
       manager ! ParsedTestSet(testSetRef, parsedTestSet.map(_.testCases.map(_.name)).getOrElse(Seq.empty))
+  }
+
+  /**
+   * Resets all per-parse mutable state. Actor instances are pooled and parse
+   * many test sets over their lifetime; without a reset, state such as the
+   * `environments` of one test set would leak into the next parse (and a
+   * failed parse would poison subsequent ones).
+   */
+  private def resetParseState(): Unit = {
+    captureText = false
+    currentText = None
+    currentCreated = None
+    currentTestSet = None
+    parsingTestCases = false
+    currentModified = None
+    currentLink = None
+    currentDependency = None
+    currentTestCase = None
+    currentResult = None
+    currentNormalizeSpace = None
+    currentFile = None
+    currentTestIsUpdate = false
+    currentFlags = None
+    currentIgnorePrefixes = None
+    environments = Map.empty
   }
 
   /**
@@ -292,7 +325,7 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
           val uri = asyncReader.getAttributeValueOptNE(ATTR_URI)
           val mutable = asyncReader.getAttributeValueOptNE("mutable").exists(_.equalsIgnoreCase("true"))
           val declared = asyncReader.getAttributeValueOptNE("declared").exists(_.equalsIgnoreCase("true"))
-          currentSource = Some(Source(role, testSetDir.resolve(file), uri, validation.map(Validation.withName), mutable, declared))
+          currentSource = Some(Source(role, testSetDir.resolve(file), uri, validation.map(Validation.valueOf), mutable, declared))
 
         case END_ELEMENT if (asyncReader.getLocalName == ELEM_SOURCE && currentEnv.nonEmpty && currentCollection.nonEmpty) =>
           currentCollection = currentSource.map(source => currentCollection.map(collection => collection.copy(sources = source +: collection.sources)))
@@ -413,7 +446,7 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
           captureText = true
 
         case END_ELEMENT if (currentTestCase.nonEmpty && asyncReader.getLocalName == ELEM_TEST) =>
-          val testValue = currentText.flatMap(text => Some(Left(text))).orElse(currentFile.map(Right(_)))
+          val testValue = currentText.map(Left(_)).orElse(currentFile.map(Right(_))).orElse(Some(Left("")))
           if (currentTestIsUpdate) {
             currentTestCase = currentTestCase.map(testCase => testCase.copy(updateTests = testCase.updateTests ++ testValue.toSeq))
           } else {
@@ -580,11 +613,8 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
         case END_ELEMENT if (asyncReader.getLocalName == ELEM_ASSERT_TRUE) =>
           currentResult = currentResult.map(addAssertion(_)(AssertTrue))
 
-        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_ANY_OF) =>
-          currentResult = currentResult.map(stepOutAssertions)
-
-        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_NOT) =>
-          currentResult = currentResult.map(stepOutAssertions)
+        case END_ELEMENT if (asyncReader.getLocalName == ELEM_ALL_OF || asyncReader.getLocalName == ELEM_ANY_OF || asyncReader.getLocalName == ELEM_NOT) =>
+          currentResult = currentResult.map(XQTS3TestSetParserActor.stepOutAssertions)
 
         case START_ELEMENT if (currentResult.nonEmpty && asyncReader.getLocalName == ELEM_ERROR) =>
           val code = asyncReader.getAttributeValue(ATTR_CODE)
@@ -605,7 +635,13 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
                 val missingDeps: Missing = missingDependencies(allDependencies, features, specs, xmlVersions, xsdVersions) ++
                   missingSchemaImport(testCase, features)
                 if (missingDeps.isEmpty) {
-                  testCaseRunnerActor ! RunTestCase(testSetRef.copy(name = currentTestSet.map(_.name).getOrElse("<UNKNOWN>")), testCase, manager)
+                  // NOTE: always the catalog's testSetRef — the same value used
+                  // for the ParsingTestSet/ParsedTestSet and skip messages. The
+                  // manager keys its accounting by TestSetRef, so substituting
+                  // the test-set file's own name here (as was done previously)
+                  // would split one test set's results across two keys whenever
+                  // the two names differ.
+                  testCaseRunnerActor ! RunTestCase(testSetRef, testCase.copy(dependencies = allDependencies), manager)
                 } else {
                   // assumption failed
                   //TODO(AR) replace these two messages with AssumptionFailed() - and let the manager deal with it
@@ -663,41 +699,8 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
       }
     }
 
-    def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] = {
-      currentAssertions.peekOption match {
-        case Some(head) if (head.isInstanceOf[Assertions] && !assertion.isInstanceOf[Assertions]) =>
-          // head of the stack is itself a list of assertions, and the assertion to add is not a list of assertions
-          currentAssertions.replace(head.asInstanceOf[Assertions] :+ assertion)
-
-        case Some(Not(None)) =>
-          // head of the stack is a Not assertion which is empty, so wrap this assertion in the Not assertion
-          currentAssertions.replace(Not(Some(assertion)))
-
-        case Some(_) =>
-          currentAssertions.push(assertion)
-
-        case None =>
-          Stack(assertion)
-      }
-    }
-
-    def stepOutAssertions(currentAssertions: Stack[Result]): Stack[Result] = {
-      if (currentAssertions.size >= 2) {
-        if (currentAssertions.peek.isInstanceOf[Assertions]) {
-          val (prevHead, stack) = currentAssertions.pop()
-          val head = stack.peek
-          if (head.isInstanceOf[Assertions]) {
-            stack.replace(head.asInstanceOf[Assertions] :+ prevHead)
-          } else {
-            throw XQTSParseException("Unable to associate assertions object to non-assertions object")
-          }
-        } else {
-          throw XQTSParseException("Unable to associate non-assertions object")
-        }
-      } else {
-        currentAssertions
-      }
-    }
+    def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] =
+      XQTS3TestSetParserActor.addAssertion(currentAssertions)(assertion)
 
     val bufIO = cats.effect.Resource.make(IO {
       ByteBuffer.allocate(xmlParserBufferSize)
@@ -725,8 +728,6 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
       )
     )
 
-    implicit val runtime = IORuntime.global
-
     // TODO(AR) handleErrorWith for XQTSParseException and others?
     parseIO.unsafeRunSync()
   }
@@ -734,4 +735,45 @@ class XQTS3TestSetParserActor(xmlParserBufferSize: Int, testCaseRunnerActor: Act
 
 object XQTS3TestSetParserActor {
   case class ParseTestSet(testSetRef: TestSetRef, testCases: Either[Set[String], Pattern], features: Set[Feature], specs: Set[Spec], xmlVersions: Set[XmlVersion], xsdVersions: Set[XsdVersion], excludeTestCases: Set[String], globalEnvironments: Map[String, Environment], manager: ActorRef)
+
+  private def isAssertionContainer(assertion: Result): Boolean = assertion match {
+    case _: Assertions | Not(None) => true
+    case _ => false
+  }
+
+  private[runner] def addAssertion(currentAssertions: Stack[Result])(assertion: Result): Stack[Result] = {
+    currentAssertions.peekOption match {
+      case Some(_) if isAssertionContainer(assertion) =>
+        currentAssertions.push(assertion)
+      case Some(head: Assertions) =>
+        currentAssertions.replace(head :+ assertion)
+      case Some(Not(None)) =>
+        currentAssertions.replace(Not(Some(assertion)))
+      case Some(_) =>
+        currentAssertions.push(assertion)
+      case None =>
+        Stack(assertion)
+    }
+  }
+
+  private[runner] def stepOutAssertions(currentAssertions: Stack[Result]): Stack[Result] = {
+    if (currentAssertions.size >= 2) {
+      val (prevHead, stack) = currentAssertions.pop()
+      prevHead match {
+        case _: Assertions | _: Not =>
+          stack.peek match {
+            case head: Assertions =>
+              stack.replace(head :+ prevHead)
+            case Not(None) =>
+              stack.replace(Not(Some(prevHead)))
+            case _ =>
+              throw XQTSParseException("Unable to associate assertions object to non-assertions object")
+          }
+        case _ =>
+          throw XQTSParseException("Unable to associate non-assertions object")
+      }
+    } else {
+      currentAssertions
+    }
+  }
 }

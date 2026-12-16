@@ -1,9 +1,9 @@
 # W3C XQTS driver for eXist-db
 
 [![CI](https://github.com/eXist-db/exist-xqts-runner/workflows/CI/badge.svg)](https://github.com/eXist-db/exist-xqts-runner/actions?query=workflow%3ACI)
-[![Scala 2.13](https://img.shields.io/badge/scala-2.13-red.svg)](http://scala-lang.org)
+[![Scala 3.3](https://img.shields.io/badge/scala-3.3-red.svg)](http://scala-lang.org)
 [![License](https://img.shields.io/badge/license-LGPL%203.0-blue.svg)](https://www.gnu.org/licenses/lgpl-3.0.html)
-[![Maven Central](https://maven-badges.herokuapp.com/maven-central/org.exist-db/exist-xqts-runner_2.13/badge.svg)](https://search.maven.org/search?q=g:org.exist-db)
+[![Maven Central](https://maven-badges.herokuapp.com/maven-central/org.exist-db/exist-xqts-runner_3/badge.svg)](https://search.maven.org/search?q=g:org.exist-db)
 
 This application executes a W3C XQTS against an embedded eXist-db server.
 
@@ -28,28 +28,26 @@ In the following steps, we assume that git, java and sbt are available on your s
 
 ### Select target eXist-db version
 
-The version of eXist-db that the XQTS driver is compiled for is set in [build.sbt](build.sbt). 
-If you wish to compile against a newer or custom version of eXist-db, you must modify this to the version of an eXist-db Maven/Ivy artifact which you have available to your system, e.g.:
+The version of eXist-db that the XQTS driver is compiled for defaults to the release configured in [build.sbt](build.sbt) (`existVersion`).
+To compile against a newer or custom version of eXist-db — such as a locally installed `7.0.0-SNAPSHOT` from eXist's `develop` branch — pass `-Dexist.version` to `sbt`:
 
-```scala
-val existV = "7.0.0-SNAPSHOT"
-``` 
+```bash
+sbt -Dexist.version=7.0.0-SNAPSHOT assembly
+```
 
-exist-xqts-runner will check your local maven repository for a version matching the value of `existV`.
+SNAPSHOT versions are marked `changing()` in [build.sbt](build.sbt), so each `sbt` invocation picks up the latest artifact installed into your local Maven repository (`~/.m2`). You only need to edit `existVersion` in [build.sbt](build.sbt) if you want to change the default version permanently.
 
 If you set the version to a SNAPSHOT version you want to load from Github Maven Package repository you need to authenticate with the Github PAT.
 
-It can be provided via a credentials file in ~/.ivy2/.credentials or by setting the environment variable `GITHUB_TOKEN`.
+It can be provided via a credentials file in `~/.ivy2/.credentials` or by setting the environment variable `GITHUB_TOKEN`.
 
-Once the pre-requisites are met, to build from source you can execute the following commands from your console/terminal:
-
-In your local checkout of eXistdb run:
+Once the pre-requisites are met, to build from source against a local checkout of eXist-db run:
 
 ```bash
 mvn clean install -DskipTests=true
 ```
 
-This will add your local development version to the maven repository (usually `~/.m2`).
+This will add your local development version to the maven repository (usually `~/.m2`), after which `sbt -Dexist.version=7.0.0-SNAPSHOT assembly` will build against it.
 
 ### Packaging the Application from Compiled Source
 
@@ -59,23 +57,23 @@ Create a standalone application (also known as an Uber Jar, Assembly, etc.) with
 sbt assembly
 ```
 
-You should now have it available at `target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`.
+You should now have it available at `target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`.
 The version in the file name is the one declared in [version.sbt](version.sbt), so adjust the paths below if it differs.
 
-**NOTE** If you require a standard Jar file for some purpose you can run `sbt package`, which will generate `target/scala-2.13/exist-xqts-runner_2.13-2.0.0-SNAPSHOT.jar`.
+**NOTE** If you require a standard Jar file for some purpose you can run `sbt package`, which will generate `target/scala-3.3.9/exist-xqts-runner_3-2.0.0-SNAPSHOT.jar`.
 
 ### Running the Packaged Application
 
 Given the standalone application, you can execute it by running either (on Linux/Mac):
 
-- `target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`
+- `target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar`
   as the executable header is compiled into the Jar file.
 - `java -jar exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar` also works
 
 **NOTE:** It is recommended to run against the latest version of the testsuite with 
 
 ```bash
-target/scala-2.13/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar -x HEAD --exist-config /path/to/exist/etc/conf.xml
+target/scala-3.3.9/exist-xqts-runner-assembly-2.0.0-SNAPSHOT.jar -x HEAD --exist-config /path/to/exist/etc/conf.xml
 ```
 
 ### eXist-db Configuration
@@ -85,7 +83,7 @@ The runner starts an embedded eXist-db, which it configures with the configurati
 Pass the configuration file with `-c` (`--exist-config`), or set the `exist.home` system property to an eXist-db home directory that contains `conf.xml` or `etc/conf.xml`. Without either, the runner stops with an error.
 
 * A build that runs the XQTS, like eXist-db's `exist-xqts` module, should pass a configuration that it derives from its own `conf.xml` at build time, so that a changed default reaches the test run.
-* When running the packaged application, use the `etc/conf.xml` of an eXist-db distribution of the version that the runner embeds.
+* When running the packaged application (or `./run-batched.sh`), pass `--exist-config /path/to/conf.xml` using the `etc/conf.xml` of an eXist-db distribution of the version that the runner embeds.
 
 The runner keeps the database and its journal in a temporary directory, which it deletes on shutdown, and it never deploys packages from an `autodeploy` directory. Startup triggers, indexes and XQuery modules that the configuration names, but whose classes are not on the runner's classpath, are reported by eXist-db as errors during startup and are then left out.
 
@@ -97,7 +95,7 @@ Once the pre-requisites are met, to build from source execute the following comm
 sbt compile
 ```
 
-The compiled application is now available in the sub-directory `target/scala-2.13`.
+The compiled application is now available in the sub-directory `target/scala-3.3.9`.
 
 ### Running from Compiled Source
 

@@ -5,11 +5,9 @@ name := "exist-xqts-runner"
 
 organization := "org.exist-db"
 
-scalaVersion := "2.13.17"
+scalaVersion := "3.3.9"
 
 semanticdbEnabled := true
-
-semanticdbVersion := scalafixSemanticdb.revision
 
 description := "An XQTS driver for eXist-db"
 
@@ -48,10 +46,13 @@ developers := List(
 
 versionScheme := Some("semver-spec")
 
+// The eXist-db version to build against: a release by default, or e.g. -Dexist.version=7.0.0-SNAPSHOT
+// to test eXist's develop branch from the local Maven repository.
+val existVersion = settingKey[String]("The eXist-db version to build against")
+existVersion := sys.props.getOrElse("exist.version", "7.0.0-beta5")
+
 libraryDependencies ++= {
-  // the eXist-db version to build against: a release by default, or e.g. -Dexist.version=7.0.0-SNAPSHOT
-  // to test eXist's develop branch from the local Maven repository
-  val existV = sys.props.getOrElse("exist.version", "7.0.0-beta5")
+  val existV = existVersion.value
   val existCore = "org.exist-db" % "exist-core" % existV
 
   Seq(
@@ -71,6 +72,7 @@ libraryDependencies ++= {
     "org.apache.logging.log4j" % "log4j-slf4j2-impl" % "2.25.2" % "runtime",
 
     "org.scalatest" %% "scalatest" % "3.2.19" % Test,
+    "org.apache.pekko" %% "pekko-testkit" % "1.3.0" % Test,
   )
 }
 
@@ -103,7 +105,14 @@ resolvers ++= Seq(
 
 javacOptions ++= Seq("-source", "21", "-target", "21")
 
-scalacOptions ++= Seq("-target:jvm-21", "-encoding", "utf-8", "-deprecation", "-feature", "-Ywarn-unused", "-Xlint")
+scalacOptions ++= Seq(
+  "-java-output-version", "21",
+  "-encoding", "utf-8",
+  "-deprecation",
+  "-feature",
+  "-Wunused:imports,privates,locals",
+  "-source:3.3"
+)
 
 // Fancy up the Assembly JAR
 Compile / packageBin / packageOptions +=  {
@@ -169,11 +178,17 @@ publishMavenStyle := true
 
 ThisBuild / sonatypeCredentialHost := sonatypeCentralHost
 
-// Use GitHub Packages if GITHUB_TOKEN is set, otherwise use local connection in credentials file
-credentials += {
+// Use GitHub Packages if GITHUB_TOKEN is set, otherwise use a local credentials
+// file if one exists. The file must stay optional: the "Publish to Maven
+// Central" CI step sets neither GITHUB_TOKEN nor a credentials file — it
+// authenticates solely via the Sonatype entry below — and a mandatory file
+// makes sbt fail before that entry is ever consulted.
+credentials ++= {
   sys.env.get("GITHUB_TOKEN") match {
-    case Some(token) => Credentials("GitHub Package Registry", "maven.pkg.github.com", "_", token)
-    case _ => Credentials(Path.userHome / ".ivy2" / ".credentials")
+    case Some(token) => Seq(Credentials("GitHub Package Registry", "maven.pkg.github.com", "_", token))
+    case _ =>
+      val credentialsFile = Path.userHome / ".ivy2" / ".credentials"
+      if (credentialsFile.exists) Seq(Credentials(credentialsFile)) else Seq.empty
   }
 }
 

@@ -114,10 +114,7 @@ object RunnerInfo {
             .map(_.trim)
             .filter(_.nonEmpty)
 
-        val sha256 = Checksum.checksum(jarPath, Checksum.SHA256) match {
-          case Right(bytes) => Some(bytes.map(b => f"${b & 0xff}%02x").mkString)
-          case Left(_)      => None
-        }
+        val sha256 = Checksum.checksumHex(jarPath, Checksum.SHA256).toOption
 
         JarInfo(
           gitSha = attr("Git-Commit"),
@@ -169,10 +166,7 @@ object RunnerInfo {
   def collectExistConfigInfo(): ExistConfigInfo = {
     val path = EmbeddedDatabase.runningConfigFile().toScala
 
-    val sha256 = path.flatMap(p => Checksum.checksum(p, Checksum.SHA256) match {
-      case Right(bytes) => Some(bytes.map(b => f"${b & 0xff}%02x").mkString)
-      case Left(_)      => None
-    })
+    val sha256 = path.flatMap(p => Checksum.checksumHex(p, Checksum.SHA256).toOption)
 
     ExistConfigInfo(path, sha256)
   }

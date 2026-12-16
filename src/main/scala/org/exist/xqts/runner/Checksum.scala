@@ -17,13 +17,13 @@
 
 package org.exist.xqts.runner
 
-import cats.effect.unsafe.IORuntime
+import cats.effect.unsafe.implicits.global
+import cats.effect.{IO, Resource}
 
 import java.io.InputStream
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
-import cats.effect.{IO, Resource}
-
+import java.util.HexFormat
 import scala.annotation.tailrec
 
 /**
@@ -33,19 +33,16 @@ import scala.annotation.tailrec
  */
 object Checksum {
 
-  sealed trait Algorithm
+  enum Algorithm(val digestName: String) {
+    case MD2 extends Algorithm("MD2")
+    case MD5 extends Algorithm("MD5")
+    case SHA1 extends Algorithm("SHA-1")
+    case SHA256 extends Algorithm("SHA-256")
+    case SHA384 extends Algorithm("SHA-384")
+    case SHA512 extends Algorithm("SHA-512")
+  }
 
-  case object MD2 extends Algorithm
-
-  case object MD5 extends Algorithm
-
-  case object SHA1 extends Algorithm
-
-  case object SHA256 extends Algorithm
-
-  case object SHA384 extends Algorithm
-
-  case object SHA512 extends Algorithm
+  export Algorithm.*
 
   /**
    * Calculates the checksum of a file.
@@ -87,37 +84,28 @@ object Checksum {
       }
     }
 
-    implicit val runtime = IORuntime.global
-
     checksumIO
       .attempt
       .unsafeRunSync()
   }
 
   /**
+   * Calculates the lowercase hexadecimal checksum of a file.
+   *
+   * @param file       the path to the file to checksum
+   * @param algorithm  the algorithm to use for calculating the checksum.
+   * @param bufferSize the size of the buffer to use when calculating the checksum (default is 16 KB)
+   */
+  def checksumHex(file: Path, algorithm: Algorithm, bufferSize: Int = 16 * 1024): Either[Throwable, String] =
+    checksum(file, algorithm, bufferSize).map(HexFormat.of().formatHex)
+
+  /**
    * Gets Message Digest algorithm.
    *
-   * @param algorithm the type of algorith required for a message digest.
+   * @param algorithm the type of algorithm required for a message digest.
    * @return the message digest
    */
   private def getHash(algorithm: Algorithm): IO[MessageDigest] = {
-    IO {
-      algorithm match {
-        case MD2 =>
-          MessageDigest.getInstance("MD2")
-        case MD5 =>
-          MessageDigest.getInstance("MD5")
-        case SHA1 =>
-          MessageDigest.getInstance("SHA-1")
-        case SHA256 =>
-          MessageDigest.getInstance("SHA-256")
-        case SHA384 =>
-          MessageDigest.getInstance("SHA-384")
-        case SHA512 =>
-          MessageDigest.getInstance("SHA-512")
-        case _ =>
-          throw new UnsupportedOperationException(s"Support for $algorithm not yet implemented.")
-      }
-    }
+    IO(MessageDigest.getInstance(algorithm.digestName))
   }
 }

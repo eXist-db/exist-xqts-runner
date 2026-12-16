@@ -1,0 +1,67 @@
+src/main/scala/org/exist/xqts/runner/XQTSParserActor.scala
+  s_07b969686afed3::t_7306e4ae27547a 54-55
+  s_07b969686afed3::t_9eb477911c2748 84
+  s_07b969686afed3::t_d36dacaa62b7cb 179-197,199-202,207-208,210,218-241,246-265,267-270,275-277,279,281-284,289-293,295,297-300,309-312,314-315,317-318,320-321
+  s_07b969686afed3::t_d76d0471906ea8 27-31,449,451
+src/main/scala/org/exist/xqts/runner/XQTSRunner.scala
+  s_07b969686afed3::t_81d80ff22c61f4 458-459
+  s_07b969686afed3::t_8e5557e9a75dfa 130-136
+build.sbt
+  s_07b969686afed3::t_9d02002dab3ed5 110-117
+  s_07b969686afed3::t_eb81e15fadc607 8
+src/main/scala/org/exist/xqts/runner/package.scala
+  s_07b969686afed3::t_008fc9b90d2b8d 18,21-22,25-26,31,33-48,50-65,67-82,84-97,99-112
+  s_07b969686afed3::t_40ddecb8cda9e6 28-29
+src/main/scala/org/exist/xqts/runner/qt3/package.scala
+  s_07b969686afed3::t_dbd98a807e1201 18,22,28-109,111,113-118,120-121,123-124
+src/main/scala/org/exist/xqts/runner/xqftts/package.scala
+  s_07b969686afed3::t_b0a0e8bdd6303a 18,25-29,31-48,50-66,68-73,75-78,80,82-84,86-90
+src/main/scala/org/exist/xqts/runner/AssertTypeParser.scala
+  s_07b969686afed3::t_21f3268724c5e9 216-219,227-230
+  s_07b969686afed3::t_6b9853be8794a3 153-154
+  s_07b969686afed3::t_a68b5f43f8bc12 23
+  s_07b969686afed3::t_64c4ed783517a0 127-129
+  s_07b969686afed3::t_4f737f7a3658f0 257-259
+.github/workflows/ci.yml
+  s_07b969686afed3::t_5a4326dd96f149 44
+README.md
+  s_07b969686afed3::t_8d161d37a58efe 4,6,60,63,69,76,98
+src/main/scala/org/exist/xqts/runner/Checksum.scala
+  s_07b969686afed3::t_ee77258ea735ab 90
+src/main/scala/org/exist/xqts/runner/ExistServer.scala
+  s_07b969686afed3::t_616bc61eea8bcc 371,740,875
+src/main/scala/org/exist/xqts/runner/JUnitResultsSerializerActor.scala
+  s_07b969686afed3::t_8141a8275061a1 76,99
+src/main/scala/org/exist/xqts/runner/ReadFileActor.scala
+  s_07b969686afed3::t_2d6c5f3dbe19ab 50
+src/main/scala/org/exist/xqts/runner/SAXParser.scala
+  s_07b969686afed3::t_9f8dd372f570da 62
+src/main/scala/org/exist/xqts/runner/TestCaseRunnerActor.scala
+  s_07b969686afed3::t_34f068fb16a265 1825
+src/main/scala/org/exist/xqts/runner/Unzip.scala
+  s_07b969686afed3::t_f4abd6b8602084 107
+src/main/scala/org/exist/xqts/runner/XQTSRunnerActor.scala
+  s_07b969686afed3::t_9cc1963b27b44c 27-30
+src/main/scala/org/exist/xqts/runner/qt3/XQTS3CatalogParserActor.scala
+  s_07b969686afed3::t_5c4803882fe4e5 33-36,185,280
+src/main/scala/org/exist/xqts/runner/qt3/XQTS3TestSetParserActor.scala
+  s_07b969686afed3::t_5e0dd6f712f4c9 35-38,332,735
+src/test/scala/org/exist/xqts/runner/XQTSParserActorSpec.scala
+  s_07b969686afed3::t_074106b0625e63 20-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f19c65cc40a71e7c6e4c5e9cc55c2860ba44405e",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "default"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

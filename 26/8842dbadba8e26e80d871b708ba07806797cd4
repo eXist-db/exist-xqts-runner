@@ -1,0 +1,19 @@
+src/main/scala/org/exist/xqts/runner/XQTSRunner.scala
+  s_07b969686afed3::t_c748ee7f9875f9 349-350,353
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "268842dbadba8e26e80d871b708ba07806797cd4",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "default"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}

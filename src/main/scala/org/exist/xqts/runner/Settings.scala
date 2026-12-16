@@ -34,7 +34,7 @@ class SettingsImpl(config: Config) extends Extension {
         versionConfig.getString("version"),
         versionConfig.getString("url"),
         versionConfig.getString("sha256"),
-        Option(versionConfig.getString("has-dir")),
+        if (versionConfig.hasPath("has-dir")) Option(versionConfig.getString("has-dir")).filter(_.nonEmpty) else None,
         versionConfig.getString("check-file")
       ))).toMap
   }

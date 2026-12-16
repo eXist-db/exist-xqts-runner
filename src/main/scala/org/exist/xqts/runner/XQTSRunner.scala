@@ -291,6 +291,15 @@ object XQTSRunner {
       }
     }
   }
+
+  private[runner] def resolveExtractDir(xqtsZip: Path, localDir: Path, hasDir: Option[String]): Path = {
+    hasDir match {
+      case Some(dirName) if !Unzip.hasTopLevelDir(xqtsZip, dirName) =>
+        localDir.resolve(dirName)
+      case _ =>
+        localDir
+    }
+  }
 }
 
 /**
@@ -473,18 +482,19 @@ private class XQTSRunner {
       }
     }
 
-    def expandToLocalCopy(xqtsZip: Path, xqtsLocalPath: Path): Either[Throwable, Path] = {
-      logger.info(s"Expanding XQTS from: $xqtsZip to: $xqtsLocalPath")
+    def expandToLocalCopy(xqtsZip: Path, xqtsLocalPath: Path, hasDir: Option[String]): Either[Throwable, Path] = {
       try {
+        val targetDir = XQTSRunner.resolveExtractDir(xqtsZip, xqtsLocalPath, hasDir)
+        logger.info(s"Expanding XQTS from: $xqtsZip to: $targetDir")
         // create dest if doesn't exist
-        if (!Files.exists(xqtsLocalPath)) {
-          Files.createDirectories(xqtsLocalPath)
+        if (!Files.exists(targetDir)) {
+          Files.createDirectories(targetDir)
         }
 
         // unzip the file
-        org.exist.xqts.runner.Unzip.unzip(xqtsZip, xqtsLocalPath)
+        org.exist.xqts.runner.Unzip.unzip(xqtsZip, targetDir)
 
-        Right(xqtsLocalPath)
+        Right(targetDir)
       } catch {
         case e: IOException =>
           Left(e)
@@ -496,7 +506,7 @@ private class XQTSRunner {
         case scala.util.Failure(t) =>
           Left(t)
         case scala.util.Success(localDir) =>
-          val localXqtsDir = xqtsVersionConfig.hasDir.map(hasDir => localDir.resolve(hasDir)).getOrElse(localDir.resolve(XQTSVersion.label(xqtsVersion)))
+          val localXqtsDir = xqtsVersionConfig.hasDir.map(hasDir => localDir.resolve(hasDir)).getOrElse(localDir)
           if (hasLocalCopy(localXqtsDir, xqtsVersionConfig.checkFile)) {
             logger.info(s"Found XQTS at: $localXqtsDir")
             Right(localXqtsDir)
@@ -505,12 +515,12 @@ private class XQTSRunner {
             hasDownload(xqtsVersionConfig.url, xqtsVersionConfig.sha256, localDir) match {
               case Right(Some(existingPath)) =>
                 logger.info(s"Found downloaded XQTS at: $existingPath")
-                expandToLocalCopy(existingPath, localDir)
+                expandToLocalCopy(existingPath, localDir, xqtsVersionConfig.hasDir)
                   .map(_ => localXqtsDir)
               case Right(None) =>
                 logger.info(s"No downloaded copy found, downloading XSTS from: ${xqtsVersionConfig.url} to $localDir...")
                 download(xqtsVersionConfig.url, xqtsVersionConfig.sha256, localDir)
-                  .flatMap(expandToLocalCopy(_, localDir))
+                  .flatMap(expandToLocalCopy(_, localDir, xqtsVersionConfig.hasDir))
                   .map(_ => localXqtsDir)
               case Left(t) => Left(t)
             }

@@ -1,0 +1,26 @@
+src/main/scala/org/exist/xqts/runner/TestCaseRunnerActor.scala
+  s_07b969686afed3::t_0e5ba1ce881afb 1308
+  s_07b969686afed3::t_11765439a6f4a4 1526
+  s_07b969686afed3::t_a940ded8206574 1213
+  s_07b969686afed3::t_008a8d4e43ccf0 1269
+  s_07b969686afed3::t_1150db61678223 1656
+  s_07b969686afed3::t_503473d6e10ef5 1841
+  s_07b969686afed3::t_bfb91c8af4f7c0 1035
+  s_07b969686afed3::t_f945141a4d2473 1352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "56e78ff65f61c2d3e52399a4e8a7a39c51083574",
+  "prompts": {},
+  "sessions": {
+    "s_07b969686afed3": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "04454729-f889-4938-a150-fff206d6eb3e",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "duncdrum <d.paterson@me.com>"
+    }
+  }
+}
